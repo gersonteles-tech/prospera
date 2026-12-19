@@ -1,0 +1,21 @@
+PROSPERA - como colocar no ar (GitHub Pages, grátis)
+
+1. No GitHub, crie um repositório novo (ex.: prospera). Pode ser público.
+2. Envie TODOS os arquivos desta pasta para a raiz do repositório
+   (index.html, styles.css, calc.js, data.js, app.js, sw.js,
+   manifest.webmanifest e os três icon-*.png). Em "Add file > Upload files".
+3. No repositório: Settings > Pages > Source: "Deploy from a branch",
+   Branch: main, pasta: / (root) > Save.
+4. Em 1 a 2 minutos o endereço aparece, algo como
+   https://seu-usuario.github.io/prospera/
+5. No celular, abra esse endereço no Chrome (Android) ou Safari (iPhone):
+   - Android: menu (três pontinhos) > "Instalar app" ou "Adicionar à tela inicial".
+   - iPhone: botão Compartilhar > "Adicionar à Tela de Início".
+6. Abra o app uma vez com internet. Depois disso ele funciona sem internet.
+
+ATENÇÃO
+- Os dados ficam só no aparelho (armazenamento do navegador). Se limpar os dados
+  do navegador ou trocar de celular, perde tudo. Use Ajustes > Backup de vez em quando.
+- Ao publicar uma versão nova, mude o número em sw.js (VERSAO = 'prospera-v2'
+  para 'prospera-v2') para os celulares baixarem a atualização.
+- Os dados de exemplo (Mimos da Lu) podem ser apagados em Ajustes > Começar do zero.
