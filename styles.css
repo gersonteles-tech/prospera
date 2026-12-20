@@ -368,3 +368,32 @@ details.tab th { font-size: 12px; color: var(--ink2); font-weight: 700; border-t
 .num.neutro { color: var(--ink2); }
 .chips-cat button.novo { border-style: dashed; }
 .lanc .v.neutro { font-weight: 700; }
+
+/* ── Contas recorrentes, resumo do mês, classificação das categorias ── */
+.dre-lista .li { align-items: center; }
+.dre-lista .dre { display: inline-flex; align-items: baseline; gap: 10px; }
+.dre-lista .dre small { color: var(--ink2); font-size: 13px; min-width: 38px; text-align: right; }
+.dre-lista .li.t { margin-top: 2px; }
+.grupos { display: flex; gap: 2px; height: 22px; border-radius: 8px; overflow: hidden; background: #E7EEEB; }
+.grupos i { display: block; height: 100%; }
+.pt-cor { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: 0; }
+.fat .r .btn.peq { margin-top: 4px; min-height: 40px; padding: 0 14px; font-size: 14.5px; }
+.fat b { font-weight: 700; }
+.flags { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.mini { min-height: 32px; padding: 0 12px; border-radius: 99px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink2); font-size: 13px; font-weight: 700; }
+.mini:first-child { color: var(--brand); border-color: var(--brand); }
+
+/* ── Insumos compartilhados ── */
+.mat select, .campo select.solto { min-height: 46px; border: 2px solid var(--line); border-radius: 12px; padding: 0 10px; font-size: 15px; width: 100%; background: var(--surface); }
+.mat.cat { grid-template-columns: 1fr 40px; }
+.mat.cat .cat2 { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.mat.cat .cat2 input { flex: 1; min-width: 0; }
+.mat .un { color: var(--ink2); font-size: 14px; min-width: 22px; }
+.mat .custo { min-width: 78px; text-align: right; font-size: 15px; }
+.insumo > span:first-child { min-width: 0; }
+.insumo small { display: block; color: var(--ink2); font-size: 12.5px; margin-top: 2px; }
+.insumo .qtd { display: flex; align-items: center; gap: 6px; flex: none; }
+.insumo .qtd em { font-style: normal; color: var(--ink2); font-size: 14px; min-width: 20px; }
+.chk { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; margin-top: 10px; color: var(--ink); }
+.chk input { width: 22px; height: 22px; margin-top: 1px; flex: none; accent-color: var(--brand); }
+.sem-ctl { font-style: italic; }

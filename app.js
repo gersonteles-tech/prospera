@@ -8,7 +8,7 @@ let S = null;                       // dados do negócio e da vida pessoal
 let memoria = null;                 // plano B se o navegador não deixar gravar
 function hojeIso() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 const UI = { aba: 'inicio', prod: null, passo: 0, simPreco: null, form: null, rascunho: null, conf: null, refazendo: false,
-  mes: hojeIso().slice(0, 7), filtro: 'negocio', lanc: null, catsAberto: false };
+  mes: hojeIso().slice(0, 7), filtro: 'negocio', lanc: null, catsAberto: false, recAberto: false, rec: null, insAberto: false, ins: null };
 
 /* ── utilitários ─────────────────────────────────────────────────────────── */
 const $ = (sel, raiz) => (raiz || document).querySelector(sel);
@@ -90,13 +90,15 @@ function render(manterRolagem) {
     document.body.style.overflow = '';
   } else {
     const ctx = contexto(S), m = mensal(S, ctx), pe = pessoal(S, m, ctx);
-    if (!abasDoModo().includes(UI.aba)) UI.aba = 'inicio';
+    if (!abasDoModo().includes(UI.aba) && UI.aba !== 'resumo') UI.aba = 'inicio';
     const fin = S.modo === 'financas';
-    const corpo = { inicio: fin ? viewInicioFin : viewInicio, produtos: viewProdutos, custos: viewCustos, pessoal: viewPessoal, extrato: viewExtrato }[UI.aba](ctx, m, pe);
+    const corpo = { inicio: fin ? viewInicioFin : viewInicio, produtos: viewProdutos, custos: viewCustos, pessoal: viewPessoal, extrato: viewExtrato, resumo: viewResumo }[UI.aba](ctx, m, pe);
     app.innerHTML = corpo + navegacao() + fab();
     $('#camada').innerHTML = UI.form ? viewForm(ctx) : UI.prod ? viewProduto(UI.prod, ctx, m, pe) : '';
     if (UI.lanc) abrirFolha(htmlLanc(), false);
     else if (UI.catsAberto) abrirFolha(htmlCats());
+    else if (UI.recAberto) abrirFolha(htmlRec(), false);
+    else if (UI.insAberto) abrirFolha(htmlIns(), false);
     document.body.style.overflow = (UI.prod || UI.form) ? 'hidden' : '';
   }
   liveTextos();
@@ -113,7 +115,7 @@ function navegacao() {
   const todas = { inicio: ['Início', I.casa], produtos: ['Produtos', I.etiqueta], custos: ['Negócio', I.pizza], pessoal: ['Pessoal', I.pessoa], extrato: ['Extrato', I.lista] };
   const abas = abasDoModo();
   return `<nav class="nav" style="grid-template-columns:repeat(${abas.length},1fr)" aria-label="Seções">${abas.map(id =>
-    `<button data-a="aba" data-v="${id}" ${UI.aba === id ? 'aria-current="page"' : ''}>${todas[id][1]}${todas[id][0]}</button>`).join('')}</nav>`;
+    `<button data-a="aba" data-v="${id}" ${(UI.aba === 'resumo' ? 'extrato' : UI.aba) === id ? 'aria-current="page"' : ''}>${todas[id][1]}${todas[id][0]}</button>`).join('')}</nav>`;
 }
 const fab = () => `<button class="fab" data-a="lanc" aria-label="Novo lançamento: registrar receita ou despesa">${I.mais}Lançar</button>`;
 
@@ -151,6 +153,8 @@ function dicas(ctx, m, pe) {
   if (pe.precisaTirar > 0 && Math.abs(pe.precisaTirar - S.salario) > S.salario * 0.05) {
     l.push({ t: 'info', h: `Suas contas pessoais pedem <b>${brl0(pe.precisaTirar)}</b> por mês (já descontadas outras rendas), mas seu salário-alvo é ${brl0(S.salario)}.`, a: ['salario-vida', 'Usar ' + brl0(pe.precisaTirar) + ' como salário'] });
   }
+  const est = dicasEstoque(estoqueAtual());
+  if (est.length) l.splice(l.length && l[0].t === 'alerta' ? 1 : 0, 0, { t: est[0][0] === 'alerta' ? 'alerta' : 'info', h: est[0][1].replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'), a: ['custos', 'Ver estoque'] });
   const dias = S.revisaoInsumos ? Math.floor((Date.now() - Date.parse(S.revisaoInsumos)) / 864e5) : 999;
   if (dias > 30) l.push({ t: 'info', h: `Faz <b>${dias} dias</b> que você não revisa o preço dos insumos. Se algo subiu, seus preços já estão defasados.`, a: ['revisei', 'Já revisei os preços'] });
   const campea = [...m.itens].sort((a, b) => b.c.ganhoHora - a.c.ganhoHora)[0];
@@ -180,6 +184,7 @@ function viewInicio(ctx, m, pe) {
 
   return `${topo('Oi' + (nome1(S.nome) ? ', ' + esc(nome1(S.nome)) : '!'), esc(S.negocio || 'Seu negócio') + ' · ' + mesAtual(), true)}
   <main class="pilha">
+    ${bannerAlertas(alertasContas(S, hojeIso()).filter(a => a.nivel === 'alerta'))}
     <section class="card hero" aria-label="Resultado do mês">
       <div class="rot">Previsto para ${soMes()}: o negócio gera</div>
       <div class="grande num">${brl0(m.sobra)}</div>
@@ -222,6 +227,8 @@ function viewInicio(ctx, m, pe) {
       ${rMis}
     </section>
 
+    ${cardContas()}
+    ${cardFechamento()}
     <section class="card" aria-label="Registrado no extrato">
       <div class="cab"><h2>Registrado no extrato</h2><span class="sub">${soMes()}</span></div>
       ${S.lancs.length ? `<div class="bolsos">
@@ -297,6 +304,7 @@ function viewProdutos(ctx, m) {
   return `${topo('Seus produtos', 'do que mais precisa de atenção ao que está bem')}
   <main class="pilha">
     ${m.itens.length ? '<p class="sub" style="color:var(--ink2);font-size:14.5px">Toque em um produto para ver como o preço é formado e simular outro valor.</p>' : ''}
+    ${m.itens.length >= 2 ? blocoRentabProdutos(m, 3) : ''}
     ${ordem.length ? '' : `<section class="card vazio"><h2>Nenhum produto ainda</h2><p>Cadastre o que você vende. Informe os insumos e o tempo de produção, e o Prospera calcula o preço.</p></section>`}
     ${ordem.map(({ p, c }) => {
       const cn = nomeC(p.centro);
@@ -354,7 +362,11 @@ function viewProduto(id, ctx) {
 
       <section class="card">
         <div class="cab"><h2>Insumos de uma unidade</h2><span class="sub num">${brl(c.materiais)}</span></div>
-        ${p.materiais.length ? p.materiais.map((x, i) => `<div class="insumo"><span>${esc(x.nome)}</span>${campoValor('mat', p.id, x.valor, 'Valor de ' + x.nome, i)}</div>`).join('') : '<p class="nota">Nenhum insumo cadastrado. Toque em Editar para adicionar.</p>'}
+        ${p.materiais.length ? p.materiais.map((x, i) => {
+          if (!x.insumo) return `<div class="insumo"><span>${esc(x.nome)}<small>custo avulso</small></span>${campoValor('mat', p.id, x.valor, 'Valor de ' + x.nome, i)}</div>`;
+          const ins = ctx.ins[x.insumo], un = ins ? ins.unidade : '', outros = usoInsumo(S, x.insumo).filter(u => u.p.id !== p.id).map(u => u.p.nome);
+          return `<div class="insumo"><span>${esc(ins ? ins.nome : 'Insumo removido')}<small>${x.qtd} ${esc(un)} × ${brlU(custoUnitIns(ins))}/${esc(un)} = ${brl(custoMat(x, ctx))}${outros.length ? ' · também em ' + esc(outros.join(', ')) : ''}</small></span><span class="qtd">${campoValor('matq', p.id, x.qtd, 'Quantidade de ' + (ins ? ins.nome : 'insumo'), i)}<em>${esc(un)}</em></span></div>`;
+        }).join('') : '<p class="nota">Nenhum insumo cadastrado. Toque em Editar para adicionar.</p>'}
         <p class="nota">O preço de um insumo mudou? Corrija o valor aqui e o preço sugerido se atualiza.</p>
         <button class="btn sec" data-a="revisei" style="margin-top:8px">Revisei os preços dos insumos</button>
       </section>
@@ -380,6 +392,16 @@ function atualizarSim() {
 }
 
 /* ── 3. NEGÓCIO (custos e centros) ───────────────────────────────────────── */
+function cardInsumos() {
+  const e = estoqueAtual(), ctl = e.itens.filter(x => x.controlado).sort((a, b) => b.valor - a.valor);
+  const chip = x => x.nivel === 'ok' ? `<span class="chip ok">${I.ok}ok</span>` : `<span class="chip ${x.nivel === 'divergente' ? 'atencao' : 'critico'}">${I.alerta}${{ baixo: 'acabando', acabou: 'acabou', divergente: 'conferir' }[x.nivel]}</span>`;
+  return `<section class="card"><div class="cab"><h2>Estoque de insumos</h2><span class="sub">${S.insumos.length} cadastrado${S.insumos.length === 1 ? '' : 's'}</span></div>
+    ${ctl.length ? `<div class="tres" style="margin-top:4px"><div><small>Parado em estoque</small><b class="num">${brl0(e.valor)}</b></div><div><small>Controlados</small><b class="num">${e.controlados} de ${S.insumos.length}</b></div><div><small>Pedem atenção</small><b class="num ${e.alertas.length ? 'neg' : ''}">${e.alertas.length}</b></div></div>
+      ${ctl.slice(0, 6).map(x => `<div class="fat"><div><b>${esc(x.ins.nome)}</b><small>${fmtQtd(x.saldo)} ${esc(x.ins.unidade)} em estoque · ${brl0(x.valor)}</small></div><div class="r">${chip(x)}</div></div>`).join('')}
+      <p class="nota">O estoque começa do zero na primeira compra com quantidade informada. Cada venda com produto dá baixa, conforme a ficha técnica.</p>`
+    : `<p class="eq-txt">Materiais que você compra em pacote e usam em vários produtos. Para o app controlar o estoque, ligue a despesa ao insumo e informe a <b>quantidade comprada</b>. A partir daí, cada venda dá baixa no que foi usado.</p>`}
+    <button class="btn sec" data-a="ins-abrir" style="margin-top:12px">Gerenciar insumos</button></section>`;
+}
 function viewCustos(ctx, m) {
   const total = m.receita;
   const fat = [['Materiais', m.materiais, '#2B6CB0'], ['Taxas', m.taxas, '#8E6BB8'], ['Custos fixos', ctx.fixosTotal, '#8A9792'], ['Sobrou', Math.max(0, m.sobra), '#1E9A6E']];
@@ -464,6 +486,7 @@ function viewCustos(ctx, m) {
       </div>
       <button class="btn sec" data-a="refazer" style="margin-top:14px">Refazer o assistente</button>
     </section>
+    ${cardInsumos()}
   </main>`;
 }
 
@@ -558,7 +581,8 @@ function linhaLanc(l) {
       <span class="v num neutro">${brl(l.valor)}</span></button>`;
   }
   const c = catDe(l.cat), ce = centroDe(l.bolso, l.centro), cartao = l.forma === 'cartao' ? cartaoDe(S, l.cartao) : null;
-  const sub = [ce ? ce.nome : '', cartao ? 'Cartão ' + cartao.nome + (l.de > 1 ? ' · parcela ' + l.parcela + '/' + l.de : '') : '', l.obs].filter(Boolean).join(' · ');
+  const pr = l.produto ? S.produtos.find(x => x.id === l.produto) : null;
+  const sub = [ce ? ce.nome : '', pr ? (l.tipo === 'receita' ? (l.qtd || 1) + '× ' + pr.nome : 'para ' + pr.nome) : '', l.insumo ? 'insumo: ' + ((S.insumos.find(x => x.id === l.insumo) || {}).nome || '') : '', cartao ? 'Cartão ' + cartao.nome + (l.de > 1 ? ' · parcela ' + l.parcela + '/' + l.de : '') : '', l.obs].filter(Boolean).join(' · ');
   return `<button class="lanc" data-a="lanc-edit" data-v="${l.id}"><i style="background:${c.cor}"></i>
     <span class="t"><b>${esc(c.nome)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>
     <span class="v num ${l.tipo === 'receita' ? 'pos' : ''}">${l.tipo === 'receita' ? '+ ' : '− '}${brl(l.valor)}</span></button>`;
@@ -647,6 +671,238 @@ function cartoesCard(bolso) {
     <p class="nota">Compra no cartão já conta como despesa no dia. Pagar a fatura não conta de novo: só quita o que você deve ao cartão.</p></section>`;
 }
 
+/* ── Contas recorrentes ───────────────────────────────────────────────── */
+function chipConta(o) {
+  if (o.status === 'paga') return `<span class="chip ok">${I.ok}Paga</span>`;
+  if (o.status === 'vencida') return `<span class="chip critico">${I.alerta}Venceu há ${-o.dias} dia${-o.dias === 1 ? '' : 's'}</span>`;
+  if (o.status === 'hoje') return `<span class="chip atencao">${I.alerta}Vence hoje</span>`;
+  if (o.status === 'proxima') return `<span class="chip atencao">Vence em ${o.dias} dia${o.dias === 1 ? '' : 's'}</span>`;
+  return `<span class="chip neutro">Vence dia ${o.venc.slice(8)}</span>`;
+}
+function cardContas(bolso) {
+  const hoje = hojeIso(), mes = hoje.slice(0, 7), neg = S.modo === 'negocio';
+  if (!S.recorrentes.filter(r => !bolso || r.bolso === bolso).length) {
+    return `<section class="card" id="contas"><h2 style="font-size:17px;margin-bottom:6px">Contas fixas e recorrentes</h2>
+      <p class="eq-txt">Cadastre energia, água, internet, condomínio, financiamento e o que mais se repete todo mês. O Prospera avisa quando vencer e, com um toque em <b>Já paguei</b>, registra a despesa.</p>
+      <button class="btn sec" data-a="rec-abrir" style="margin-top:12px">Cadastrar contas fixas</button></section>`;
+  }
+  const lista = contasRec(S, hoje, bolso);
+  const abertas = lista.filter(o => o.status !== 'paga'), pagas = lista.filter(o => o.status === 'paga' && o.mes === mes);
+  const ap = aPagarMes(S, hoje, bolso);
+  let depois = '';
+  if (bolso && ap.total > 0) {
+    const saldo = extrato(S, mes, bolso).saldo - ap.total;
+    depois = `<div class="conta" style="margin-top:12px"><div class="li t"><span>Saldo do mês depois dessas contas${ap.estimadas ? ' (estimado)' : ''}</span><b class="num ${saldo < 0 ? 'neg' : ''}">${saldo < 0 ? '−' : ''}${brl0(Math.abs(saldo))}</b></div></div>
+      ${saldo < 0 ? `<div class="alerta" role="alert" style="margin-top:10px"><b>Atenção:</b> pagando essas contas, o saldo do mês fica negativo. Vale rever gastos variáveis ou antecipar receitas.</div>` : ''}`;
+  }
+  return `<section class="card" id="contas"><div class="cab"><h2>Contas a pagar</h2><button class="link" data-a="rec-abrir" style="margin:0">Gerenciar</button></div>
+    ${abertas.length ? abertas.map(o => `<div class="fat"><div><b>${esc(o.rec.nome)}</b><small>${o.parcela ? 'Parcela ' + o.parcela + ' de ' + o.de + ' · ' : ''}${neg ? nomeBolso(o.rec.bolso) + ' · ' : ''}vence ${dm(o.venc)}${o.estimado ? ' · valor estimado' : ''}</small></div>
+      <div class="r"><b class="num">${o.valor > 0 ? (o.estimado ? '≈ ' : '') + brl(o.valor) : '—'}</b>${chipConta(o)}<button class="btn peq sec" data-a="rec-pagar" data-v="${o.rec.id}|${o.mes}">Já paguei</button></div></div>`).join('')
+      : '<p class="nota" style="margin-top:0">Tudo pago por enquanto. Nenhuma conta em aberto.</p>'}
+    ${pagas.length ? `<p class="nota">${pagas.length} conta${pagas.length === 1 ? '' : 's'} já paga${pagas.length === 1 ? '' : 's'} neste mês (${brl0(soma(pagas, o => o.valor))}).</p>` : ''}
+    ${ap.qtd ? `<div class="conta" style="margin-top:12px"><div class="li t"><span>A pagar até o fim do mês</span><b class="num">${ap.estimadas ? '≈ ' : ''}${brl0(ap.total)}</b></div></div>` : ''}
+    ${depois}</section>`;
+}
+function cardFechamento() {
+  const hoje = hojeIso(), mes = hoje.slice(0, 7), dia = Number(hoje.slice(8));
+  const alvo = dia <= 7 ? somaMes(mes, -1) : dia >= 25 ? mes : null;
+  if (!alvo) return '';
+  if (!(S.lancs || []).some(l => mesDe(l.data) === alvo) && !extrato(S, alvo, 'pessoal').itens.length && !extrato(S, alvo, 'negocio').itens.length) return '';
+  const previa = alvo === mes;
+  return `<section class="card"><h2 style="font-size:17px;margin-bottom:6px">${previa ? 'Prévia do resumo de ' : 'Resumo de '}${nomeMes(alvo)}</h2>
+    <p class="eq-txt">Veja o que diminuiu, o que subiu fora do normal e quanto as despesas fixas pesam sobre as receitas.</p>
+    <button class="btn sec" data-a="resumo" data-v="${alvo}" style="margin-top:12px">Ver o resumo</button></section>`;
+}
+const rotCusto = c => c.custo === 'fixa' ? 'Fixa' : c.custo === 'mao' ? 'Mão de obra' : 'Variável';
+const formRec = o => Object.assign({ nome: '', cat: '', novaCat: '', valor: '', tipo: 'fixo', dia: '', bolso: S.modo === 'negocio' ? 'negocio' : 'pessoal', centro: '', forma: 'vista', cartao: '', restantes: '', comeca: 'atual', tocou: false }, o || {});
+function comecaPadrao(dia) { return Number(dia) && Number(dia) < Number(hojeIso().slice(8)) ? 'proximo' : 'atual'; }
+function htmlRec() {
+  const fechar = `<button class="icon-btn" data-a="rec-fechar" aria-label="Fechar">${I.x}</button>`;
+  const R = UI.rec;
+  if (!R) {
+    return `<div class="folha-topo"><h2>Contas recorrentes</h2>${fechar}</div>
+      <p class="peq-txt">São as contas que se repetem todo mês. Elas aparecem em "Contas a pagar", avisam quando vencem e podem virar lembretes no calendário do celular.</p>
+      ${S.recorrentes.length ? S.recorrentes.map(r => {
+        const mesH = hojeIso().slice(0, 7), falta = r.total ? Math.max(0, r.total - Math.max(0, mesesEntre(r.inicio, mesH))) : 0;
+        return `<div class="fixo"><span><b>${esc(r.nome)}</b><small>Todo dia ${r.dia} · ${r.tipo === 'fixo' ? 'fixa, ' + brl(r.valor) : 'variável' + (r.valor > 0 ? ', cerca de ' + brl(r.valor) : '')}${r.total ? ' · faltam ' + falta + ' parcela' + (falta === 1 ? '' : 's') : ''}${S.modo === 'negocio' ? ' · ' + nomeBolso(r.bolso) : ''}</small></span><button class="link" style="margin:0" data-a="rec-edit" data-v="${r.id}">Editar</button></div>`;
+      }).join('') : '<p class="nota">Nenhuma conta cadastrada ainda.</p>'}
+      <button class="btn" data-a="rec-novo" style="margin-top:14px">Nova conta recorrente</button>
+      ${S.recorrentes.length ? '<button class="btn sec" data-a="rec-ics">Lembretes no calendário do celular</button><p class="peq-txt">Gera um arquivo que você abre no celular para adicionar ao Google Agenda ou ao calendário do iPhone. O lembrete toca na véspera e no dia, mesmo com o app fechado.</p>' : ''}
+      <button class="btn fantasma" data-a="rec-fechar">Fechar</button>`;
+  }
+  const d = R.d, cats = catsDe(d.bolso, 'despesa'), centros = centrosDe(d.bolso), cartoes = cartoesDe(d.bolso);
+  const mesH = hojeIso().slice(0, 7), dia = Number(d.dia);
+  const hint = dia >= 1 && dia <= 31 ? (R.id ? '' : `A primeira conta controlada será a de <b>${nomeMes(d.comeca === 'proximo' ? somaMes(mesH, 1) : mesH)}</b>, com vencimento em ${dm(diaNoMes(d.comeca === 'proximo' ? somaMes(mesH, 1) : mesH, dia))}.`) : '';
+  return `<div class="folha-topo"><h2>${R.id ? 'Editar conta' : 'Nova conta recorrente'}</h2>${fechar}</div>
+    <div class="campo"><label for="r-nome">Nome da conta</label><input id="r-nome" type="text" data-r="nome" value="${esc(d.nome)}" placeholder="Ex.: Energia elétrica, Internet, Condomínio" maxlength="40"></div>
+    ${S.modo === 'negocio' && !R.id ? `<div class="campo"><label id="r-bl">É de onde?</label><div class="seg" role="group" aria-labelledby="r-bl"><button data-a="rec-bolso" data-v="negocio" aria-pressed="${d.bolso === 'negocio'}">Do negócio</button><button data-a="rec-bolso" data-v="pessoal" aria-pressed="${d.bolso === 'pessoal'}">Pessoal</button></div></div>` : ''}
+    <div class="campo"><label for="r-cat">Categoria</label><select id="r-cat" data-r="cat"><option value="">Escolha a categoria</option>${cats.map(c => `<option value="${c.id}" ${d.cat === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}<option value="__nova" ${d.cat === '__nova' ? 'selected' : ''}>+ Nova categoria</option></select>
+      ${d.cat === '__nova' ? `<input class="solto" type="text" data-r="novaCat" value="${esc(d.novaCat)}" placeholder="Nome da nova categoria" aria-label="Nome da nova categoria">` : ''}</div>
+    <div class="campo"><label id="r-tl">O valor é sempre o mesmo?</label><div class="seg" role="group" aria-labelledby="r-tl"><button data-a="rec-tipo" data-v="fixo" aria-pressed="${d.tipo === 'fixo'}">Fixo</button><button data-a="rec-tipo" data-v="variavel" aria-pressed="${d.tipo === 'variavel'}">Muda todo mês</button></div></div>
+    <div class="duo2" style="margin-top:0">
+      <div class="campo"><label for="r-valor">${d.tipo === 'fixo' ? 'Valor (R$)' : 'Valor médio (R$)'}</label><input id="r-valor" type="number" inputmode="decimal" min="0" step="0.01" data-r="valor" value="${esc(d.valor)}" placeholder="0,00"></div>
+      <div class="campo"><label for="r-dia">Dia do vencimento</label><input id="r-dia" type="number" inputmode="numeric" min="1" max="31" data-r="dia" value="${esc(d.dia)}" placeholder="Ex.: 10"></div></div>
+    ${d.tipo === 'variavel' ? '<p class="ajuda">Nas contas que mudam, o app sugere o valor da última e você confere na hora de pagar.</p>' : ''}
+    <div class="campo"><label for="r-centro">Centro de custo</label><select id="r-centro" data-r="centro"><option value="">Sem centro de custo</option>${centros.map(c => `<option value="${c.id}" ${d.centro === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></div>
+    <div class="campo"><label id="r-fl">Como você paga?</label><div class="seg" role="group" aria-labelledby="r-fl"><button data-a="rec-forma" data-v="vista" aria-pressed="${d.forma !== 'cartao'}">À vista</button><button data-a="rec-forma" data-v="cartao" aria-pressed="${d.forma === 'cartao'}">Cartão de crédito</button></div>
+      ${d.forma === 'cartao' ? (cartoes.length ? `<select data-r="cartao" aria-label="Qual cartão"><option value="">Escolha o cartão</option>${cartoes.map(c => `<option value="${c.id}" ${d.cartao === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select>` : '<p class="ajuda">Nenhum cartão cadastrado. Cadastre em "Categorias, cartões e centros de custo", na aba Extrato.</p>') : ''}</div>
+    <div class="campo"><label for="r-rest">Parcelas que faltam (se tiver fim)</label><input id="r-rest" type="number" inputmode="numeric" min="1" max="480" data-r="restantes" value="${esc(d.restantes)}" placeholder="Deixe vazio se não tem fim">
+      <div class="ajuda">Use para financiamento ou parcelamento. A conta se encerra sozinha na última parcela.</div></div>
+    ${R.id ? '' : `<div class="campo"><label id="r-cl">Começar a controlar em</label><div class="seg" role="group" aria-labelledby="r-cl"><button data-a="rec-comeca" data-v="atual" aria-pressed="${d.comeca === 'atual'}">Este mês</button><button data-a="rec-comeca" data-v="proximo" aria-pressed="${d.comeca === 'proximo'}">Próximo mês</button></div><div class="ajuda" id="r-hint">${hint}</div></div>`}
+    <button class="btn" data-a="rec-salvar">${R.id ? 'Salvar alterações' : 'Salvar conta'}</button>
+    ${R.id ? `<button class="btn perigo ${R.conf ? 'conf' : ''}" data-a="rec-excluir">${R.conf ? 'Toque de novo para excluir' : 'Excluir conta'}</button>` : ''}
+    <button class="btn fantasma" data-a="rec-lista">Voltar para a lista</button>`;
+}
+function atualizarRec() {
+  const f = $('#fundo .folha');
+  if (!f) { abrirFolha(htmlRec(), false); return; }
+  const y = f.scrollTop; f.innerHTML = htmlRec(); f.scrollTop = y;
+}
+function aplicarRec(el) {
+  const R = UI.rec; if (!R) return;
+  const k = el.dataset.r; R.d[k] = el.value;
+  if (k === 'cat') atualizarRec();
+  if (k === 'dia' && !R.d.tocou && !R.id) { R.d.comeca = comecaPadrao(R.d.dia); }
+  if (k === 'dia') { const h = $('#r-hint'); if (h && !R.id) { const mesH = hojeIso().slice(0, 7), dia = Number(R.d.dia), m = R.d.comeca === 'proximo' ? somaMes(mesH, 1) : mesH; h.innerHTML = dia >= 1 && dia <= 31 ? `A primeira conta controlada será a de <b>${nomeMes(m)}</b>, com vencimento em ${dm(diaNoMes(m, dia))}.` : ''; $$('[data-a="rec-comeca"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === R.d.comeca))); } }
+}
+function salvarRec() {
+  const R = UI.rec, d = R.d, valor = numero(d.valor), dia = Math.round(numero(d.dia));
+  if (!d.nome.trim()) { aviso('Dê um nome à conta.'); return; }
+  if (!d.cat) { aviso('Escolha a categoria.'); return; }
+  if (d.cat === '__nova' && !d.novaCat.trim()) { aviso('Dê um nome à nova categoria.'); return; }
+  if (d.tipo === 'fixo' && valor <= 0) { aviso('Informe o valor da conta.'); return; }
+  if (dia < 1 || dia > 31) { aviso('Informe o dia do vencimento, de 1 a 31.'); return; }
+  if (d.forma === 'cartao' && !d.cartao) { aviso('Escolha o cartão ou marque "À vista".'); return; }
+  const rest = Math.round(numero(d.restantes));
+  let cat = d.cat;
+  if (cat === '__nova') {
+    const c = Object.assign({ id: novoId('c'), nome: d.novaCat.trim(), tipo: 'despesa', bolso: d.bolso, cor: CORES_CAT[S.cats.length % CORES_CAT.length] }, flagsCat(d.bolso, 'despesa', d.novaCat.trim()), { custo: 'fixa' });
+    S.cats.push(c); cat = c.id;
+  }
+  const mesH = hojeIso().slice(0, 7);
+  const base = { nome: d.nome.trim(), bolso: d.bolso, cat, centro: d.centro, tipo: d.tipo, valor: valor > 0 ? Math.round(valor * 100) / 100 : 0, dia, forma: d.forma === 'cartao' ? 'cartao' : 'vista', cartao: d.forma === 'cartao' ? d.cartao : '' };
+  if (R.id) {
+    const r = S.recorrentes.find(x => x.id === R.id);
+    if (r) { Object.assign(r, base); r.total = rest > 0 ? rest + Math.max(0, mesesEntre(r.inicio, mesH)) : 0; }
+  } else {
+    S.recorrentes.push(Object.assign({ id: novoId('r'), ativa: true, inicio: d.comeca === 'proximo' ? somaMes(mesH, 1) : mesH, total: rest > 0 ? rest : 0 }, base));
+  }
+  gravar(); UI.rec = null; render(true); aviso('Conta salva.');
+}
+function baixarIcs() {
+  const r = gerarIcs(S, hojeIso());
+  if (!r.eventos) { aviso('Cadastre ao menos uma conta recorrente.'); return; }
+  try {
+    const url = URL.createObjectURL(new Blob([r.texto], { type: 'text/calendar;charset=utf-8' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'prospera-contas.ics'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    aviso('Arquivo gerado. Abra-o para adicionar os lembretes ao calendário.');
+  } catch (e) { aviso('Não foi possível gerar o arquivo aqui. No app instalado funciona.'); }
+}
+
+/* ── Resumo do mês ────────────────────────────────────────────────────── */
+function linhaDre(rot, valor, pctRec, forte, neg) {
+  return `<div class="li ${forte ? 't' : ''}"><span>${rot}</span><span class="dre"><b class="num ${neg ? 'neg' : ''}">${valor < 0 ? '−' : ''}${brl0(Math.abs(valor))}</b><small>${pctRec === null ? '—' : pct(pctRec)}</small></span></div>`;
+}
+function barraGrupos(r, negocio) {
+  const tot = Math.max(r.ex.receitas, r.fixas + r.variaveis + r.mao, 1);
+  const segs = [['Fixas', r.fixas, '#2B6CB0'], ['Variáveis', r.variaveis, '#A8661A']].concat(negocio ? [['Mão de obra', r.mao, '#9B4F96']] : []).concat(r.resultado > 0 ? [[negocio ? 'Lucro' : 'Sobra', r.resultado, '#3B8F5A']] : []);
+  return `<div class="grupos" role="img" aria-label="${segs.map(x => `${x[0]} ${pct(x[1] / tot)}`).join(', ')}">${segs.filter(x => x[1] > 0).map(x => `<i style="width:${(x[1] / tot * 100).toFixed(1)}%;background:${x[2]}" title="${x[0]}: ${brl0(x[1])}"></i>`).join('')}</div>
+    <div class="chaves">${segs.filter(x => x[1] > 0).map(x => `<span><i style="background:${x[2]}"></i>${x[0]}</span>`).join('')}</div>`;
+}
+function blocoRentabProdutos(m, limite) {
+  const rk = rentabProdutos(m);
+  if (!rk.length) return '';
+  const lista = limite ? rk.slice(0, limite) : rk;
+  return `<section class="card"><div class="cab"><h2>Produtos mais rentáveis</h2><span class="sub">previsto</span></div>
+    ${lista.map((x, i) => `<div class="fat"><div><b>${i + 1}. ${x.emoji} ${esc(x.nome)}</b><small>${x.qtd} un./mês · margem ${pct(x.margem)} · ${brl(x.ganhoHora)}/h</small></div>
+      <div class="r"><b class="num ${x.lucroMes < 0 ? 'neg' : ''}">${x.lucroMes < 0 ? '−' : ''}${brl0(Math.abs(x.lucroMes))}</b><small class="peq-txt" style="margin:0">lucro no mês</small></div></div>`).join('')}
+    <p class="nota">Lucro = o que sobra por unidade depois de materiais, taxas, despesas fixas rateadas e da sua mão de obra, vezes as vendas previstas.</p></section>`;
+}
+function blocoCentros(mes, bolso) {
+  const real = rentabCentros(S, mes, bolso);
+  if (real.length) {
+    return `<section class="card"><div class="cab"><h2>Centros de custo</h2><span class="sub">registrado no mês</span></div>
+      ${real.map(c => `<div class="fat"><div><b><i class="pt-cor" style="background:${c.cor}"></i>${esc(c.nome)}</b><small>Receitas ${brl0(c.receitas)} · Despesas ${brl0(c.despesas)}</small></div>
+        <div class="r"><b class="num ${c.resultado < 0 ? 'neg' : 'pos'}">${c.resultado < 0 ? '−' : ''}${brl0(Math.abs(c.resultado))}</b><small class="peq-txt" style="margin:0">${c.margem === null ? 'sem receita' : 'margem ' + pct(c.margem)}</small></div></div>`).join('')}
+      <p class="nota">Resultado = receitas menos despesas lançadas em cada centro de custo. Lance as vendas com o centro de custo certo para esta lista ficar fiel.</p></section>`;
+  }
+  return '';
+}
+function blocoRentabCentrosPrevisto(m) {
+  const lista = m.centros.filter(c => c.receita > 0 || c.fixos > 0).sort((a, b) => b.lucro - a.lucro);
+  if (!lista.length) return '';
+  return `<section class="card"><div class="cab"><h2>Centros de custo no modelo</h2><span class="sub">previsto</span></div>
+    ${lista.map(c => `<div class="fat"><div><b><i class="pt-cor" style="background:${c.cor}"></i>${esc(c.nome)}</b><small>Receita ${brl0(c.receita)} · mão de obra ${brl0(c.maoObra)} · fixas ${brl0(c.fixos)}</small></div>
+      <div class="r"><b class="num ${c.lucro < 0 ? 'neg' : 'pos'}">${c.lucro < 0 ? '−' : ''}${brl0(Math.abs(c.lucro))}</b><small class="peq-txt" style="margin:0">lucro</small></div></div>`).join('')}</section>`;
+}
+function blocoMaterial(mm, r, e) {
+  const dif = mm.comprado - mm.consumido, lucroUso = r.resultado + dif;
+  return `<section class="card"><div class="cab"><h2>Resultado pelo material usado</h2><span class="sub">estoque</span></div>
+    <div class="conta dre-lista">
+      ${linhaDre('Lucro pelo caixa (acima)', r.resultado, r.pResultado, false, r.resultado < 0)}
+      ${linhaDre('(+) Material comprado no mês', mm.comprado, null)}
+      ${linhaDre('(−) Material usado nas vendas', -mm.consumido, null)}
+      ${linhaDre('(=) Lucro pelo material usado', lucroUso, r.ex.receitas > 0 ? lucroUso / r.ex.receitas : null, true, lucroUso < 0)}</div>
+    <p class="nota">${dif > 0 ? `Você comprou ${brl0(dif)} a mais do que usou. Esse valor não é prejuízo: virou estoque.` : dif < 0 ? `Você usou ${brl0(-dif)} a mais do que comprou no mês, material que já estava no estoque.` : 'Compras e uso ficaram iguais.'} Hoje há ${brl0(e.valor)} parados em estoque de insumos.</p></section>`;
+}
+function blocoVendasReais(v) {
+  if (!v.linhas.length) return `<section class="card"><div class="cab"><h2>Vendas por produto</h2><span class="sub">registrado</span></div><p class="nota" style="margin-top:0">Ao lançar uma venda, escolha o <b>produto</b> e a <b>quantidade</b>. Assim o Prospera mostra o que cada produto realmente vendeu e rendeu.</p></section>`;
+  return `<section class="card"><div class="cab"><h2>Vendas por produto</h2><span class="sub">registrado</span></div>
+    ${v.linhas.map((x, i) => `<div class="fat"><div><b>${i + 1}. ${x.emoji} ${esc(x.nome)}</b>
+      <small>Vendeu ${x.qtd} de ${x.prevista} previstas · ${brl0(x.receita)}</small>
+      ${x.qtd > 0 ? `<small>Preço médio ${brl(x.precoMedio)}${x.desconto !== null && x.desconto >= 0.02 ? ` (${pct(x.desconto)} abaixo da tabela de ${brl(x.tabela)})` : ' (na tabela)'}</small>` : ''}
+      ${x.comprado > 0 ? `<small>Material: modelo ${brl0(x.materiaisModelo)} · comprado ${brl0(x.comprado)}</small>` : ''}</div>
+      <div class="r"><b class="num ${x.lucro < 0 ? 'neg' : 'pos'}">${x.lucro < 0 ? '−' : ''}${brl0(Math.abs(x.lucro))}</b><small class="peq-txt" style="margin:0">${x.margem === null ? '' : 'margem ' + pct(x.margem)}</small></div></div>`).join('')}
+    ${v.semProduto > 0 ? `<div class="conta" style="margin-top:12px"><div class="li"><span>Receitas sem produto (serviços, aulas)</span><b class="num">${brl0(v.semProduto)}</b></div></div>` : ''}
+    <p class="nota">Lucro estimado = o que entrou, menos taxas e menos o custo de cada unidade vendida (materiais, a sua mão de obra e as despesas fixas rateadas, conforme o modelo de preços).</p></section>`;
+}
+function viewResumo(ctx, m) {
+  const neg = S.modo === 'negocio', bolso = neg ? UI.filtro : 'pessoal', hoje = hojeIso();
+  const negB = bolso === 'negocio', r = resumoMes(S, UI.mes, bolso, hoje), ex = r.ex;
+  const vr = negB ? vendasReais(S, UI.mes, ctx) : null;
+  const estq = negB ? estoqueAtual() : null, mm = negB ? materialMes(S, UI.mes) : null;
+  const sug = dicasResumo(r, bolso).concat(negB ? dicasProdutos(vr, hoje, UI.mes).concat(dicasEstoque(estq)) : []).slice(0, 7).map(([nivel, txt]) => ({ nivel, txt }));
+  const lucroRot = negB ? 'Lucro' : 'Saldo';
+  const sinal = (v, cls) => `<b class="num ${cls || (v < 0 ? 'neg' : 'pos')}">${v < 0 ? '−' : ''}${brl0(Math.abs(v))}</b>`;
+  const vazio = !ex.itens.length;
+  const previstoNeg = negB && m.itens.length ? `<section class="card"><div class="cab"><h2>Previsto no modelo de preços</h2><span class="sub">${soMes()}</span></div>
+    <div class="conta dre-lista">${linhaDre('Receitas previstas', m.receita, 1)}${linhaDre('(−) Taxas e materiais', -(m.taxas + m.materiais), m.receita > 0 ? (m.taxas + m.materiais) / m.receita : null)}${linhaDre('(−) Despesas fixas', -ctx.fixosTotal, m.receita > 0 ? ctx.fixosTotal / m.receita : null)}
+    ${linhaDre('(=) Antes da sua mão de obra', m.sobra, m.receita > 0 ? m.sobra / m.receita : null, true, m.sobra < 0)}${linhaDre('(−) Sua mão de obra (salário)', -S.salario, m.receita > 0 ? S.salario / m.receita : null)}${linhaDre('(=) Lucro previsto', m.sobra - S.salario, m.receita > 0 ? (m.sobra - S.salario) / m.receita : null, true, m.sobra - S.salario < 0)}</div>
+    <p class="nota">É o cálculo a partir dos preços e das vendas que você cadastrou. O quadro acima mostra o que foi de fato registrado.</p></section>` : '';
+  return `${topo('Resumo do mês', rotuloMes(UI.mes))}
+  <main class="pilha">
+    <div><button class="link" data-a="aba" data-v="extrato" style="margin:0">${I.voltar}Voltar ao extrato</button></div>
+    ${neg ? `<div class="seg" role="group" aria-label="Qual bolso"><button data-a="filtro" data-v="negocio" aria-pressed="${bolso === 'negocio'}">Negócio</button><button data-a="filtro" data-v="pessoal" aria-pressed="${bolso === 'pessoal'}">Pessoal</button></div>` : ''}
+    <section class="card"><div class="mes-nav"><button data-a="mes" data-v="-1" aria-label="Mês anterior">${I.voltar}</button><b>${rotuloMes(UI.mes)}</b><button data-a="mes" data-v="1" aria-label="Próximo mês">${I.dir}</button></div>
+      ${r.parcial ? '<p class="nota" style="margin-top:10px">Mês em andamento: este é um resumo parcial.</p>' : ''}
+      ${vazio ? '<p class="nota" style="margin-top:14px">Nenhum lançamento neste mês. Registre receitas e despesas com o botão Lançar para ver o resumo.</p>' : `
+      <div class="tres" style="margin-top:12px"><div><small>Receitas</small>${sinal(ex.receitas, 'pos')}</div><div><small>Despesas${negB ? ' + retirada' : ''}</small><b class="num">${brl0(ex.despesas)}</b></div><div><small>${lucroRot}</small>${sinal(r.resultado)}</div></div>`}</section>
+    ${vazio ? '' : `
+    <section class="card"><div class="cab"><h2>${negB ? 'Demonstrativo do negócio' : 'Fixas, variáveis e sobra'}</h2></div>
+      ${barraGrupos(r, negB)}
+      <div class="conta dre-lista" style="margin-top:12px">
+        ${linhaDre('Receitas', ex.receitas, ex.receitas > 0 ? 1 : null)}
+        ${negB ? `${linhaDre('(−) Despesas variáveis', -r.variaveis, r.pVariaveis)}${linhaDre('(−) Despesas fixas', -r.fixas, r.pFixas)}${linhaDre('(=) Antes da sua mão de obra', ex.receitas - r.variaveis - r.fixas, ex.receitas > 0 ? (ex.receitas - r.variaveis - r.fixas) / ex.receitas : null, true, ex.receitas - r.variaveis - r.fixas < 0)}${linhaDre('(−) Mão de obra (retirada)', -r.mao, r.pMao)}${linhaDre('(=) Lucro', r.resultado, r.pResultado, true, r.resultado < 0)}`
+        : `${linhaDre('(−) Despesas fixas', -r.fixas, r.pFixas)}${linhaDre('(−) Despesas variáveis', -r.variaveis, r.pVariaveis)}${linhaDre('(=) Saldo', r.resultado, r.pResultado, true, r.resultado < 0)}`}
+      </div>
+      <p class="nota">A coluna da direita é o percentual sobre as receitas. Contas recorrentes contam como fixas, e você define se cada categoria é fixa ou variável em "Categorias, cartões e centros".</p></section>
+    ${negB && mm.usa ? blocoMaterial(mm, r, estq) : ''}
+    ${r.fixasLista.length ? `<section class="card"><div class="cab"><h2>Suas despesas fixas</h2><span class="sub">${r.pFixas === null ? '' : pct(r.pFixas) + ' das receitas'}</span></div>
+      ${r.fixasLista.map(c => `<div class="fat"><div><b><i class="pt-cor" style="background:${c.cor}"></i>${esc(c.nome)}</b></div><div class="r"><b class="num">${brl0(c.valor)}</b><small class="peq-txt" style="margin:0">${ex.receitas > 0 ? pct(c.valor / ex.receitas) + ' das receitas' : ''}</small></div></div>`).join('')}</section>` : ''}
+    ${blocoSug(sug, 'O que isso mostra')}
+    <section class="card"><div class="cab"><h2>O que você diminuiu</h2>${r.economia > 0 ? `<span class="chip ok">${I.ok}−${brl0(r.economia)}</span>` : ''}</div>
+      ${r.reducoes.length ? r.reducoes.map(l => `<div class="fat"><div><b><i class="pt-cor" style="background:${l.cor}"></i>${esc(l.nome)}</b><small>${nomeMes(somaMes(UI.mes, -1))}: ${brl0(l.ant)} → agora: ${brl0(l.atual)}</small></div><div class="r"><span class="chip ok">−${brl0(l.ant - l.atual)}</span></div></div>`).join('')
+        : `<p class="nota" style="margin-top:0">${r.parcial ? 'As reduções aparecem quando o mês fechar, para a comparação ser justa.' : r.antDesp > 0 ? 'Nenhuma categoria diminuiu de forma relevante em relação ao mês anterior.' : 'Sem mês anterior para comparar ainda.'}</p>`}</section>
+    <section class="card"><div class="cab"><h2>Subiram fora do normal</h2><span class="sub">${r.temHist ? 'vs. média de ' + r.nHist + ' ' + (r.nHist === 1 ? 'mês' : 'meses') : ''}</span></div>
+      ${r.aumentos.length ? r.aumentos.map(l => `<div class="fat"><div><b><i class="pt-cor" style="background:${l.cor}"></i>${esc(l.nome)}</b><small>${brl0(l.atual)} agora · normal ${brl0(l.hist)}</small><small>${l.essencial ? 'Gasto essencial: se foi necessário, tudo bem. Se der, vale revisar.' : 'Gasto opcional: bom lugar para cortar.'}</small></div>
+        <div class="r"><span class="chip ${l.essencial ? 'atencao' : 'critico'}">${I.alerta}${l.alta === null ? 'Gasto novo' : '+' + pct(l.alta)}</span><small class="peq-txt" style="margin:0">+${brl0(l.extra)}</small></div></div>`).join('')
+        : `<p class="nota" style="margin-top:0">${r.temHist ? 'Nenhuma categoria ficou muito acima do seu histórico.' : 'Precisa de pelo menos um mês anterior com lançamentos para comparar.'}</p>`}</section>
+    ${negB ? blocoVendasReais(vr) + (vr.linhas.length ? '' : blocoRentabProdutos(m)) + (blocoCentros(UI.mes, 'negocio') || blocoRentabCentrosPrevisto(m)) + previstoNeg : ''}`}
+    ${negB && vazio ? previstoNeg : ''}
+  </main>`;
+}
+
 function viewExtrato() {
   const neg = S.modo === 'negocio';
   const bolso = neg ? UI.filtro : 'pessoal';
@@ -681,6 +937,9 @@ function viewExtrato() {
       ${dias.length ? dias.map(d => `<div class="dia">${rotuloDia(d.data)}</div>${d.itens.map(linhaLanc).join('')}`).join('')
         : '<p class="nota">Nenhum lançamento neste mês. Toque em Lançar para registrar uma receita ou despesa.</p>'}
     </section>
+    <button class="btn sec" data-a="resumo" data-v="${UI.mes}">Ver o resumo do mês</button>
+    ${cardContas(neg ? undefined : 'pessoal')}
+    <button class="btn sec" data-a="rec-abrir">Contas recorrentes e lembretes</button>
     <button class="btn sec" data-a="cats">Categorias, cartões e centros de custo</button>
   </main>`;
 }
@@ -726,12 +985,14 @@ function viewInicioFin() {
     </div>
     <div class="duo">
       <section class="card kpi"><div class="rot">Gasto por dia</div><div class="val num">${brl0(porDia)}</div><div class="peq">média até o dia ${dia}</div></section>
-      <section class="card kpi"><div class="rot">Guardado do que entrou</div><div class="val num ${guardado !== null && guardado < 0 ? 'neg' : ''}">${guardado === null ? '—' : (guardado < 0 ? '−' : '') + pct(Math.abs(guardado))}</div><div class="peq">${guardado === null ? 'sem receitas ainda' : 'saldo ÷ receitas'}</div></section>
+      <section class="card kpi"><div class="rot">Guardado do que entrou</div><div class="val num ${guardado !== null && guardado < 0 ? 'neg' : ''}">${guardado === null ? '—' : (guardado < -0.005 ? '−' : '') + pct(Math.abs(guardado))}</div><div class="peq">${guardado === null ? 'sem receitas ainda' : 'saldo ÷ receitas'}</div></section>
     </div>
     ${blocoSug(resto)}
     ${blocoCats('Para onde foi o dinheiro', ex.porDespesa, ex.despesas)}
     ${blocoCats('De onde veio', ex.porReceita, ex.receitas)}
     ${temSerie ? `<section class="card"><div class="cab"><h2>Últimos 6 meses</h2></div>${graficoSerie(dados)}</section>` : ''}
+    ${cardContas('pessoal')}
+    ${cardFechamento()}
     ${cartoesCard('pessoal')}
     ${maiores.length ? `<section class="card"><div class="cab"><h2>Maiores despesas do mês</h2></div>${maiores.map(linhaLanc).join('')}</section>` : ''}
     ${recentes.length ? `<section class="card"><div class="cab"><h2>Últimos lançamentos</h2><button class="link" data-a="aba" data-v="extrato" style="margin:0">Ver tudo ${I.seta}</button></div>${recentes.map(l => `<div class="dia" style="margin:10px 0 0">${rotuloDia(l.data)}</div>${linhaLanc(l)}`).join('')}</section>` : ''}
@@ -742,7 +1003,7 @@ function viewInicioFin() {
 }
 
 /* Folha de lançamento: negócio ou pessoal; despesa, receita ou pagamento de fatura; categoria, data, valor, cartão, centro, observação */
-const formLanc = o => Object.assign({ cat: '', valor: '', data: hojeIso(), centro: '', obs: '', novaCat: '', novoCentro: '', forma: 'vista', cartao: '', parcelas: '1', ncNome: '', ncFecha: '', ncVence: '', fatura: '' }, o || {});
+const formLanc = o => Object.assign({ cat: '', valor: '', data: hojeIso(), centro: '', obs: '', novaCat: '', novoCentro: '', produto: '', qtd: '', valorAuto: false, insumo: '', qtdCompra: '', atualizaIns: true, forma: 'vista', cartao: '', parcelas: '1', ncNome: '', ncFecha: '', ncVence: '', fatura: '' }, o || {});
 
 function faturasPagaveis(bolso, cartaoId) {
   return faturas(S, hojeIso(), bolso).filter(f => f.cartao.id === cartaoId && f.restante > 0.004 && f.status !== 'futura');
@@ -798,7 +1059,7 @@ function htmlLanc() {
         ${cartoesDe(L.bolso).length ? '<button class="escolha" data-a="lanc-tipo" data-v="fatura"><b>Pagar fatura do cartão</b><span>Não conta como despesa de novo, porque as compras já foram contadas</span></button>' : ''}</div>`;
   }
   const d = L.d, centros = centrosDe(L.bolso);
-  const tags = L.id ? '' : `<div><span class="tag">${nomeBolso(L.bolso)}</span><span class="tag">${L.tipo === 'receita' ? 'Receita' : L.tipo === 'fatura' ? 'Pagamento de fatura' : 'Despesa'}</span><button class="link" data-a="lanc-voltar">Alterar</button></div>`;
+  const tags = (L.id || L.rec) ? (L.rec ? `<div class="nota-caixa" style="margin-bottom:12px">Conta recorrente: <b>${esc(L.rec.nome)}</b>, vence em ${dm(L.rec.venc)}.${L.rec.estimado ? ' Confira o valor da conta deste mês.' : ''}</div>` : '') : `<div><span class="tag">${nomeBolso(L.bolso)}</span><span class="tag">${L.tipo === 'receita' ? 'Receita' : L.tipo === 'fatura' ? 'Pagamento de fatura' : 'Despesa'}</span><button class="link" data-a="lanc-voltar">Alterar</button></div>`;
   if (L.tipo === 'fatura') {
     const lista = d.cartao ? faturasPagaveis(L.bolso, d.cartao) : [];
     const fora = d.fatura && !lista.some(f => f.mes === d.fatura);
@@ -825,6 +1086,9 @@ function htmlLanc() {
         ${cats.map(c => `<button type="button" role="radio" aria-checked="${d.cat === c.id}" class="${d.cat === c.id ? 'on' : ''}" data-a="lanc-cat" data-v="${c.id}"><i style="background:${c.cor}"></i>${esc(c.nome)}</button>`).join('')}
         <button type="button" role="radio" aria-checked="${d.cat === '__nova'}" class="novo ${d.cat === '__nova' ? 'on' : ''}" data-a="lanc-cat" data-v="__nova">+ Nova categoria</button></div>
       ${d.cat === '__nova' ? `<input class="solto" type="text" data-l="novaCat" value="${esc(d.novaCat)}" placeholder="Nome da nova categoria" aria-label="Nome da nova categoria">` : ''}</div>
+    ${L.tipo === 'receita' && L.bolso === 'negocio' && S.produtos.length ? `<div class="campo"><label for="l-prod">Produto vendido (opcional)</label>
+      <select id="l-prod" data-l="produto"><option value="">Nenhum: serviço, encomenda ou outra receita</option>${S.produtos.map(p => `<option value="${p.id}" ${d.produto === p.id ? 'selected' : ''}>${esc(p.emoji + ' ' + p.nome)}</option>`).join('')}</select>
+      ${d.produto ? `<div class="duo2"><div class="campo"><label for="l-qtd">Quantidade vendida</label><input id="l-qtd" type="number" inputmode="numeric" min="1" step="1" data-l="qtd" value="${esc(d.qtd)}" placeholder="1"></div><div class="ajuda" style="align-self:end">O valor é sugerido pelo preço de tabela. Se vendeu com desconto, ajuste o valor.</div></div>` : '<div class="ajuda">Informe o produto para o Prospera apurar quanto cada um realmente vende e rende.</div>'}</div>` : ''}
     <div class="duo2" style="margin-top:0">
       <div class="campo"><label for="l-valor">Valor (R$)</label><input id="l-valor" type="number" inputmode="decimal" min="0" step="0.01" data-l="valor" value="${esc(d.valor)}" placeholder="0,00"></div>
       <div class="campo"><label for="l-data">Data</label><input id="l-data" type="date" data-l="data" value="${esc(d.data)}"></div></div>
@@ -837,11 +1101,23 @@ function htmlLanc() {
     <div class="campo"><label for="l-centro">Centro de custo</label>
       <select id="l-centro" data-l="centro"><option value="">Sem centro de custo</option>${centros.map(c => `<option value="${c.id}" ${d.centro === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}<option value="__novo" ${d.centro === '__novo' ? 'selected' : ''}>+ Novo centro de custo</option></select>
       ${d.centro === '__novo' ? `<input class="solto" type="text" data-l="novoCentro" value="${esc(d.novoCentro)}" placeholder="Nome do novo centro de custo" aria-label="Nome do novo centro de custo">` : ''}</div>
+    ${L.tipo === 'despesa' && L.bolso === 'negocio' && (S.insumos.length || S.produtos.length) ? blocoLigacao(L) : ''}
     <div class="campo"><label for="l-obs">Observação (opcional)</label><textarea id="l-obs" data-l="obs" rows="2" placeholder="Ex.: pedido da Maria, compra de lã, conta de luz">${esc(d.obs)}</textarea></div>
     ${L.id && L.de > 1 ? '<p class="ajuda">Compra parcelada: editar aqui muda todas as parcelas.</p>' : ''}
     <button class="btn" data-a="lanc-salvar" data-v="fechar">${L.id ? 'Salvar alterações' : 'Salvar'}</button>
     ${L.id ? `<button class="btn perigo ${L.conf ? 'conf' : ''}" data-a="lanc-excluir">${L.conf ? 'Toque de novo para excluir' : 'Excluir lançamento'}</button>`
-      : '<button class="btn sec" data-a="lanc-salvar" data-v="outro">Salvar e registrar outro</button>'}`;
+      : (L.rec ? '' : '<button class="btn sec" data-a="lanc-salvar" data-v="outro">Salvar e registrar outro</button>')}`;
+}
+function blocoLigacao(L) {
+  const d = L.d, ins = S.insumos.find(x => x.id === d.insumo), uso = ins ? usoInsumo(S, ins.id) : [];
+  return `${S.insumos.length ? `<div class="campo"><label for="l-ins">Material comprado (opcional)</label>
+      <select id="l-ins" data-l="insumo"><option value="">Nenhum insumo específico</option>${S.insumos.map(x => `<option value="${x.id}" ${d.insumo === x.id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>
+      ${ins ? `<div class="campo" style="margin-top:8px"><label for="l-qc">Quantidade comprada (${esc(ins.unidade)})</label><input id="l-qc" type="number" inputmode="decimal" min="0" step="any" data-l="qtdCompra" value="${esc(d.qtdCompra)}" placeholder="Ex.: ${ins.qtd}"></div>
+        ${L.id ? '' : `<label class="chk"><input type="checkbox" data-l="atualizaIns" ${d.atualizaIns ? 'checked' : ''}>Atualizar o custo de ${esc(ins.nome)} com esta compra</label>`}
+        <div class="ajuda">${uso.length ? 'Usado em: ' + esc(uso.map(u => u.p.nome).join(', ')) + '. O gasto é dividido entre eles conforme o uso e as vendas.' : 'Nenhum produto usa este insumo ainda.'}</div>` : ''}</div>` : ''}
+    ${S.produtos.length ? `<div class="campo"><label for="l-pp">Produto (opcional)</label>
+      <select id="l-pp" data-l="produto"><option value="">Nenhum produto específico</option>${S.produtos.map(x => `<option value="${x.id}" ${d.produto === x.id ? 'selected' : ''}>${esc(x.emoji + ' ' + x.nome)}</option>`).join('')}</select>
+      <div class="ajuda">Se o material é só de um produto, escolha o produto. Se serve para vários, escolha apenas o insumo.</div></div>` : ''}`;
 }
 function atualizarLanc() {
   const f = $('#fundo .folha');
@@ -853,8 +1129,19 @@ function aplicarLanc(el) {
   const L = UI.lanc;
   if (!L) return;
   const k = el.dataset.l;
-  L.d[k] = el.value;
-  if (k === 'fatura') {
+  L.d[k] = el.type === 'checkbox' ? el.checked : el.value;
+  if (k === 'valor') L.d.valorAuto = false;
+  if ((k === 'produto' || k === 'qtd') && L.tipo === 'receita') {
+    const p = S.produtos.find(x => x.id === L.d.produto);
+    if (k === 'produto') {
+      if (p && !L.d.qtd) L.d.qtd = '1';
+      if (p && !L.d.cat) { const v = S.cats.find(c => c.bolso === 'negocio' && c.tipo === 'receita' && c.nome === 'Vendas'); if (v) L.d.cat = v.id; }
+    }
+    if (p && (!numero(L.d.valor) || L.d.valorAuto)) { L.d.valor = String(Math.round(p.preco * Math.max(1, numero(L.d.qtd) || 1) * 100) / 100); L.d.valorAuto = true; const iv = $('#l-valor'); if (iv) iv.value = L.d.valor; }
+    if (k === 'produto') { atualizarLanc(); setTimeout(() => { const q = $('#l-qtd'); if (q) q.focus(); }, 0); }
+  } else if (k === 'insumo') {
+    atualizarLanc();
+  } else if (k === 'fatura') {
     const f = faturasPagaveis(L.bolso, L.d.cartao).find(x => x.mes === el.value);
     if (f) L.d.valor = f.restante.toFixed(2);
     atualizarLanc();
@@ -889,7 +1176,7 @@ function salvarLanc(como) {
     }
     let cat = d.cat, centro = d.centro, cartao = d.cartao;
     if (cat === '__nova') {
-      const c = { id: novoId('c'), nome: d.novaCat.trim(), tipo: L.tipo, bolso: L.bolso, cor: CORES_CAT[S.cats.length % CORES_CAT.length] };
+      const c = Object.assign({ id: novoId('c'), nome: d.novaCat.trim(), tipo: L.tipo, bolso: L.bolso, cor: CORES_CAT[S.cats.length % CORES_CAT.length] }, flagsCat(L.bolso, L.tipo, d.novaCat.trim()));
       S.cats.push(c); cat = c.id;
     }
     if (centro === '__novo') {
@@ -904,6 +1191,12 @@ function salvarLanc(como) {
       S.cartoes.push(c); cartao = c.id;
     }
     reg = { data: d.data, valor: Math.round(valor * 100) / 100, tipo: L.tipo, bolso: L.bolso, cat, centro, obs: d.obs.trim() };
+    if (L.rec) { reg.rec = L.rec.id; reg.recMes = L.rec.mes; }
+    if (L.tipo === 'receita' && L.bolso === 'negocio' && d.produto && S.produtos.some(x => x.id === d.produto)) { reg.produto = d.produto; reg.qtd = Math.max(1, Math.round(numero(d.qtd)) || 1); }
+    if (L.tipo === 'despesa' && L.bolso === 'negocio') {
+      if (d.insumo && S.insumos.some(x => x.id === d.insumo)) { reg.insumo = d.insumo; if (numero(d.qtdCompra) > 0) reg.qtdCompra = numero(d.qtdCompra); }
+      if (d.produto && S.produtos.some(x => x.id === d.produto)) reg.produto = d.produto;
+    }
     if (L.tipo === 'despesa') {
       reg.forma = d.forma === 'cartao' ? 'cartao' : 'vista';
       if (reg.forma === 'cartao') { reg.cartao = cartao; reg.parcelas = limitar(Math.round(numero(d.parcelas)) || 1, 1, 48); }
@@ -911,14 +1204,21 @@ function salvarLanc(como) {
   }
   if (L.id) {
     const alvo = S.lancs.find(x => x.id === L.id);
-    if (alvo) { ['forma', 'cartao', 'parcelas', 'fatura'].forEach(k => { delete alvo[k]; }); Object.assign(alvo, reg); }
+    if (alvo) { ['forma', 'cartao', 'parcelas', 'fatura', 'rec', 'recMes', 'produto', 'qtd', 'insumo', 'qtdCompra'].forEach(k => { delete alvo[k]; }); Object.assign(alvo, reg); }
   } else S.lancs.push(Object.assign({ id: novoId('l'), criado: Date.now() }, reg));
+  let msgIns = '';
+  if (!L.id && reg.insumo && d.atualizaIns && reg.qtdCompra > 0) {
+    const ins = S.insumos.find(x => x.id === reg.insumo);
+    ins.preco = reg.valor; ins.qtd = reg.qtdCompra; ins.atualizado = new Date().toISOString();
+    msgIns = ` Custo de ${ins.nome} atualizado: ${brlU(custoUnitIns(ins))}/${ins.unidade}.`;
+  }
   UI.mes = reg.data.slice(0, 7);
   if (S.modo === 'negocio') UI.filtro = reg.bolso;
   gravar();
-  const msg = L.id ? 'Lançamento atualizado.'
+  const msgBase = L.id ? 'Lançamento atualizado.'
     : L.tipo === 'fatura' ? `Pagamento de ${brl(reg.valor)} registrado. Ele não conta como despesa de novo.`
     : `${L.tipo === 'receita' ? 'Receita' : 'Despesa'} de ${brl(reg.valor)} registrada em ${catDe(reg.cat).nome}${reg.forma === 'cartao' && reg.parcelas > 1 ? ' em ' + reg.parcelas + 'x no cartão' : reg.forma === 'cartao' ? ' no cartão' : ''}.`;
+  const msg = msgBase + msgIns;
   if (como === 'outro' && !L.id && L.tipo !== 'fatura') { L.d = formLanc({ cat: reg.cat, centro: reg.centro, data: reg.data, forma: reg.forma || 'vista', cartao: reg.cartao || '' }); render(true); }
   else { UI.lanc = null; render(true); }
   aviso(msg);
@@ -932,9 +1232,9 @@ function htmlCats() {
   const usadoCartao = id => S.lancs.some(l => l.cartao === id);
   const ponto = cor => `<i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${cor};margin-right:8px"></i>`;
   const grupo = (b, t) => `<div class="cat"><span>${nomeBolso(b)} · ${t === 'despesa' ? 'Despesas' : 'Receitas'}</span></div>
-    ${catsDe(b, t).map(c => `<div class="fixo"><span>${ponto(c.cor)}${esc(c.nome)}</span>${usadoCat(c.id) ? '<small style="color:var(--ink3)">em uso</small>' : `<button class="rm" data-a="rm-cat" data-v="${c.id}" aria-label="Remover ${esc(c.nome)}">×</button>`}</div>`).join('')}`;
+    ${catsDe(b, t).map(c => `<div class="fixo"><span>${ponto(c.cor)}${esc(c.nome)}${c.tipo === 'despesa' ? `<span class="flags"><button class="mini" data-a="cat-custo" data-v="${c.id}" aria-label="Tipo de despesa de ${esc(c.nome)}: ${rotCusto(c)}. Toque para trocar">${rotCusto(c)}</button>${c.bolso === 'pessoal' ? `<button class="mini" data-a="cat-ess" data-v="${c.id}" aria-label="${esc(c.nome)}: ${c.essencial ? 'essencial' : 'opcional'}. Toque para trocar">${c.essencial ? 'Essencial' : 'Opcional'}</button>` : ''}</span>` : ''}</span>${usadoCat(c.id) ? '<small style="color:var(--ink3)">em uso</small>' : `<button class="rm" data-a="rm-cat" data-v="${c.id}" aria-label="Remover ${esc(c.nome)}">×</button>`}</div>`).join('')}`;
   return `<div class="folha-topo"><h2>Categorias, cartões e centros</h2><button class="icon-btn" data-a="fundo" aria-label="Fechar">${I.x}</button></div>
-    <p class="peq-txt">Só dá para remover o que ainda não tem lançamentos.</p>
+    <p class="peq-txt">Só dá para remover o que ainda não tem lançamentos. Nas despesas, toque em <b>Fixa/Variável</b> para classificar${neg ? ' (no negócio há também Mão de obra, a sua retirada)' : ''} e em <b>Essencial/Opcional</b> para o resumo do mês saber o que é necessário.</p>
     ${(neg ? ['negocio', 'pessoal'] : ['pessoal']).map(b => grupo(b, 'despesa') + grupo(b, 'receita')).join('')}
     <div class="novo3"><input id="ac-nome" type="text" class="full" placeholder="Nome da nova categoria" aria-label="Nome da nova categoria">
       ${neg ? '<select id="ac-bolso" aria-label="De qual bolso"><option value="negocio">Negócio</option><option value="pessoal">Pessoal</option></select>' : '<input type="hidden" id="ac-bolso" value="pessoal">'}
@@ -958,6 +1258,73 @@ function atualizarCats() {
   const y = f.scrollTop; f.innerHTML = htmlCats(); f.scrollTop = y;
 }
 
+/* ── Insumos compartilhados ──────────────────────────────────────────── */
+const UNIDADES = ['un', 'g', 'kg', 'ml', 'l', 'm', 'cm'];
+const brlU = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: v > 0 && v < 1 ? 4 : 2 });
+const formIns = o => Object.assign({ nome: '', unidade: 'un', preco: '', qtd: '', perda: '' }, o || {});
+function previaIns(d) {
+  const i = { preco: numero(d.preco), qtd: numero(d.qtd), perda: numero(d.perda) };
+  return i.preco > 0 && i.qtd > 0 ? `Custo de <b>${brlU(custoUnitIns(i))}</b> por ${esc(d.unidade)}.` : 'Informe o preço do pacote e a quantidade que vem nele.';
+}
+const estoqueAtual = () => estoque(S, hojeIso());
+function linhaEstoque(x) {
+  if (!x || !x.controlado) return '<small class="sem-ctl">Sem controle de estoque. Informe a quantidade ao lançar uma compra deste insumo.</small>';
+  const rot = { ok: '', baixo: ' · <b class="neg">acabando</b>', acabou: ' · <b class="neg">acabou</b>', divergente: ' · <b class="neg">confira as compras</b>' }[x.nivel];
+  return `<small>Em estoque: <b>${fmtQtd(x.saldo)} ${esc(x.ins.unidade)}</b> (${brl0(x.valor)})${rot}</small>`;
+}
+function htmlIns() {
+  const fechar = `<button class="icon-btn" data-a="ins-fechar" aria-label="Fechar">${I.x}</button>`, W = UI.ins;
+  if (!W) {
+    return `<div class="folha-topo"><h2>Insumos compartilhados</h2>${fechar}</div>
+      <p class="peq-txt">Insumo é o material que você compra em pacote e que pode servir para vários produtos (cesta, fio, chocolate, tinta). Cadastre o preço do pacote e quanto vem nele. Cada produto informa quanto usa. Se o preço mudar, todos os produtos se atualizam.</p>
+      ${S.insumos.length ? S.insumos.map(i => {
+        const uso = usoInsumo(S, i.id), est = estoqueAtual();
+        return `<div class="fixo"><span><b>${esc(i.nome)}</b><small>${brl(i.preco)} por ${i.qtd} ${esc(i.unidade)} · ${brlU(custoUnitIns(i))}/${esc(i.unidade)}${i.perda > 0 ? ' · perda de ' + i.perda + '%' : ''}</small><small>${uso.length ? 'Usado em ' + uso.length + ' produto' + (uso.length === 1 ? '' : 's') + ': ' + esc(uso.map(u => u.p.nome).join(', ')) : 'Nenhum produto usa ainda'}</small>${linhaEstoque(est.itens.find(x => x.ins.id === i.id))}</span><button class="link" style="margin:0" data-a="ins-edit" data-v="${i.id}">Editar</button></div>`;
+      }).join('') : '<p class="nota">Nenhum insumo cadastrado ainda.</p>'}
+      <button class="btn" data-a="ins-novo" style="margin-top:14px">Novo insumo</button>
+      <button class="btn fantasma" data-a="ins-fechar">Fechar</button>`;
+  }
+  const d = W.d, uso = W.id ? usoInsumo(S, W.id) : [];
+  return `<div class="folha-topo"><h2>${W.id ? 'Editar insumo' : 'Novo insumo'}</h2>${fechar}</div>
+    <div class="campo"><label for="i-nome">Nome</label><input id="i-nome" type="text" data-i="nome" value="${esc(d.nome)}" placeholder="Ex.: Fio de algodão, Cesta de vime" maxlength="40"></div>
+    <div class="duo2" style="margin-top:0">
+      <div class="campo"><label for="i-preco">Preço do pacote (R$)</label><input id="i-preco" type="number" inputmode="decimal" min="0" step="0.01" data-i="preco" value="${esc(d.preco)}" placeholder="0,00"></div>
+      <div class="campo"><label for="i-qtd">Quanto vem nele</label><input id="i-qtd" type="number" inputmode="decimal" min="0" step="any" data-i="qtd" value="${esc(d.qtd)}" placeholder="Ex.: 200"></div></div>
+    <div class="campo"><label for="i-un">Medido em</label><select id="i-un" data-i="unidade">${UNIDADES.map(u => `<option value="${u}" ${d.unidade === u ? 'selected' : ''}>${u === 'un' ? 'un (unidades)' : u}</option>`).join('')}</select>
+      <div class="ajuda">Use a mesma unidade na hora de informar quanto cada produto consome.</div></div>
+    <div class="campo"><label for="i-perda">Perda ou desperdício (%), se houver</label><input id="i-perda" type="number" inputmode="decimal" min="0" max="90" step="any" data-i="perda" value="${esc(d.perda)}" placeholder="0"></div>
+    <div class="nota-caixa" id="i-prev" style="margin-top:4px">${previaIns(d)}</div>
+    ${uso.length ? `<p class="peq-txt">Usado em: ${esc(uso.map(u => u.p.nome).join(', '))}. Ao salvar, o custo desses produtos é recalculado.</p>` : ''}
+    <button class="btn" data-a="ins-salvar" style="margin-top:12px">${W.id ? 'Salvar alterações' : 'Salvar insumo'}</button>
+    ${W.id ? `<button class="btn perigo ${W.conf ? 'conf' : ''}" data-a="ins-excluir">${W.conf ? 'Toque de novo para excluir' : 'Excluir insumo'}</button>` : ''}
+    <button class="btn fantasma" data-a="ins-lista">${W.alvo != null ? 'Cancelar' : 'Voltar para a lista'}</button>`;
+}
+function atualizarIns() {
+  const f = $('#fundo .folha');
+  if (!f) { abrirFolha(htmlIns(), false); return; }
+  const y = f.scrollTop; f.innerHTML = htmlIns(); f.scrollTop = y;
+}
+function aplicarIns(el) {
+  const W = UI.ins; if (!W) return;
+  W.d[el.dataset.i] = el.value;
+  const pv = $('#i-prev'); if (pv) pv.innerHTML = previaIns(W.d);
+}
+function salvarIns() {
+  const W = UI.ins, d = W.d, preco = numero(d.preco), qtd = numero(d.qtd);
+  if (!d.nome.trim()) { aviso('Dê um nome ao insumo.'); return; }
+  if (preco <= 0) { aviso('Informe o preço do pacote.'); return; }
+  if (qtd <= 0) { aviso('Informe quanto vem no pacote.'); return; }
+  const base = { nome: d.nome.trim(), unidade: d.unidade, preco: Math.round(preco * 100) / 100, qtd, perda: Math.min(90, numero(d.perda)), atualizado: new Date().toISOString() };
+  let id = W.id;
+  if (id) Object.assign(S.insumos.find(x => x.id === id), base);
+  else { id = novoId('i'); S.insumos.push(Object.assign({ id }, base)); }
+  const alvo = W.alvo;
+  if (alvo != null && UI.rascunho && UI.rascunho.materiais[alvo]) UI.rascunho.materiais[alvo].insumo = id;
+  gravar(); UI.ins = null;
+  if (alvo != null) { UI.insAberto = false; fecharFolha(); }
+  render(true); aviso('Insumo salvo.');
+}
+
 /* ── CADASTRO / EDIÇÃO DE PRODUTO ────────────────────────────────────────── */
 const EMOJIS = ['🧺', '🎁', '☕', '🧸', '🧶', '🕯️', '🍫', '🍰', '👜', '💍', '🌸', '🎀', '🖼️', '🧼', '🪴', '✨'];
 const numero = v => Math.max(0, parseFloat(String(v == null ? '' : v).replace(',', '.')) || 0);
@@ -967,16 +1334,22 @@ function rascunhoNovo() {
   return { nome: '', emoji: '🎁', centro: c.id, preco: '', minutos: '', taxa: '5', lucro: '15', vendasMes: '', materiais: [{ nome: '', valor: '' }, { nome: '', valor: '' }] };
 }
 function rascunhoDe(p) {
-  return { nome: p.nome, emoji: p.emoji, centro: p.centro, preco: String(p.preco), minutos: String(p.minutos), taxa: String(p.taxa), lucro: String(p.lucro), vendasMes: String(p.vendasMes), materiais: p.materiais.map(m => ({ nome: m.nome, valor: String(m.valor) })) };
+  return { nome: p.nome, emoji: p.emoji, centro: p.centro, preco: String(p.preco), minutos: String(p.minutos), taxa: String(p.taxa), lucro: String(p.lucro), vendasMes: String(p.vendasMes), materiais: p.materiais.map(m => m.insumo ? { insumo: m.insumo, qtd: String(m.qtd) } : { nome: m.nome, valor: String(m.valor) }) };
 }
 function rascunhoParaProduto(d) {
   return {
     nome: d.nome.trim(), emoji: d.emoji, centro: d.centro, preco: numero(d.preco), minutos: numero(d.minutos),
     taxa: numero(d.taxa), lucro: numero(d.lucro), vendasMes: Math.round(numero(d.vendasMes)),
-    materiais: d.materiais.filter(m => m.nome.trim() || numero(m.valor) > 0).map(m => ({ nome: m.nome.trim() || 'Insumo', valor: numero(m.valor) })),
+    materiais: d.materiais.filter(m => m.insumo !== undefined ? (m.insumo && numero(m.qtd) > 0) : (m.nome.trim() || numero(m.valor) > 0)).map(m => m.insumo !== undefined ? { insumo: m.insumo, qtd: numero(m.qtd) } : { nome: m.nome.trim() || 'Insumo', valor: numero(m.valor) }),
   };
 }
 
+function linhaInsForm(x, i) {
+  const ins = S.insumos.find(z => z.id === x.insumo), custo = ins ? numero(x.qtd) * custoUnitIns(ins) : 0;
+  return `<div class="mat cat"><select data-d="m:${i}:insumo" aria-label="Insumo ${i + 1}"><option value="">Escolha o insumo</option>${S.insumos.map(z => `<option value="${z.id}" ${z.id === x.insumo ? 'selected' : ''}>${esc(z.nome)}</option>`).join('')}<option value="__novo">+ Novo insumo</option></select>
+    <button class="rm" data-a="rm-mat" data-v="${i}" aria-label="Remover insumo ${i + 1}">×</button>
+    <div class="cat2"><input type="number" inputmode="decimal" min="0" step="any" data-d="m:${i}:qtd" value="${esc(x.qtd)}" placeholder="Quanto usa" aria-label="Quantidade usada do insumo ${i + 1}"><span class="un">${ins ? esc(ins.unidade) : ''}</span><b class="num custo" id="mc-${i}">${brl(custo)}</b></div></div>`;
+}
 function viewForm() {
   const d = UI.rascunho, novo = !UI.form.id;
   const centros = S.centros.filter(c => c.id !== 'adm');
@@ -1002,9 +1375,10 @@ function viewForm() {
 
       <section class="card">
         <div class="cab"><h2>Insumos de uma unidade</h2></div>
-        ${d.materiais.map((x, i) => `<div class="mat"><input type="text" data-d="m:${i}:nome" value="${esc(x.nome)}" placeholder="Ex.: Caneca branca" aria-label="Nome do insumo ${i + 1}"><input type="number" inputmode="decimal" min="0" step="0.01" data-d="m:${i}:valor" value="${esc(x.valor)}" placeholder="R$" aria-label="Valor do insumo ${i + 1}"><button class="rm" data-a="rm-mat" data-v="${i}" aria-label="Remover insumo ${i + 1}">×</button></div>`).join('')}
-        <button class="btn sec peq" data-a="add-mat" style="margin-top:10px">Adicionar insumo</button>
-        <div class="ajuda">Tudo que é gasto em materiais e embalagem para fazer uma unidade. Se comprou um pacote, divida pelo que rende.</div>
+        ${d.materiais.map((x, i) => x.insumo !== undefined ? linhaInsForm(x, i) : `<div class="mat"><input type="text" data-d="m:${i}:nome" value="${esc(x.nome)}" placeholder="Custo avulso. Ex.: Caneca branca" aria-label="Nome do custo ${i + 1}"><input type="number" inputmode="decimal" min="0" step="0.01" data-d="m:${i}:valor" value="${esc(x.valor)}" placeholder="R$" aria-label="Valor do custo ${i + 1}"><button class="rm" data-a="rm-mat" data-v="${i}" aria-label="Remover linha ${i + 1}">×</button></div>`).join('')}
+        <div class="duo2" style="margin-top:10px"><button class="btn sec peq" data-a="add-mat-cat" style="width:100%">+ Insumo do catálogo</button><button class="btn sec peq" data-a="add-mat" style="width:100%">+ Custo avulso</button></div>
+        <button class="link" data-a="ins-abrir" type="button">Gerenciar catálogo de insumos</button>
+        <div class="ajuda">Escolha um <b>insumo do catálogo</b> e informe quanto usa em uma unidade: se o mesmo material serve para vários produtos, o custo se atualiza em todos quando o preço do pacote mudar. Use o <b>custo avulso</b> para algo que só este produto leva.</div>
       </section>
 
       <section class="card">
@@ -1204,7 +1578,7 @@ function acao(a, v, alvo) {
     case 'vend': { const p = S.produtos.find(x => x.id === UI.prod); if (p) { p.vendasMes = Math.max(0, p.vendasMes + Number(v)); gravar(); render(true); atualizarSim(); } break; }
     case 'aviso': aviso(v); break;
     case 'ajustes': UI.conf = null; folhaAjustes(); break;
-    case 'fundo': if (alvo.id === 'fundo' || alvo.dataset.a === 'fundo') { UI.conf = null; const eraCats = UI.catsAberto; UI.catsAberto = false; fecharFolha(); if (eraCats) render(true); } break;
+    case 'fundo': if (alvo.id === 'fundo' || alvo.dataset.a === 'fundo') { UI.conf = null; const eraCats = UI.catsAberto || UI.recAberto; UI.catsAberto = false; UI.recAberto = false; UI.rec = null; fecharFolha(); if (eraCats) render(true); } break;
     case 'nada': break;
     case 'backup': folhaBackup(); break;
     case 'copiar': {
@@ -1319,6 +1693,7 @@ function acao(a, v, alvo) {
     case 'sug':
       if (v === 'extrato') { UI.aba = 'extrato'; render(); window.scrollTo(0, 0); }
       else if (v === 'lanc') { UI.lanc = S.modo === 'negocio' ? novoLanc() : novoLanc('pessoal'); atualizarLanc(); }
+      else if (v === 'contas') { UI.aba = 'inicio'; render(); setTimeout(() => { const el = $('#contas'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60); }
       else if (v === 'fatura') { UI.lanc = novoLanc(S.cartoes.some(c => c.bolso === 'pessoal') || !S.cartoes.length ? 'pessoal' : 'negocio', 'fatura'); atualizarLanc(); }
       break;
     case 'add-cartao': {
@@ -1326,6 +1701,49 @@ function acao(a, v, alvo) {
       if (!nome || f < 1 || f > 31 || ve < 1 || ve > 31) { aviso('Informe o nome e os dias de fechamento e vencimento (de 1 a 31).'); break; }
       S.cartoes.push({ id: novoId('k'), nome, bolso: valorDe('#ac-cbolso') || 'pessoal', fecha: f, vence: ve, cor: CORES_CAT[S.cartoes.length % CORES_CAT.length] });
       gravar(); atualizarCats(); aviso('Cartão cadastrado.'); break;
+    }
+    case 'cat-custo': { const c = S.cats.find(x => x.id === v); if (c) { const ordem = c.bolso === 'negocio' ? ['fixa', 'variavel', 'mao'] : ['fixa', 'variavel']; c.custo = ordem[(ordem.indexOf(c.custo || 'variavel') + 1) % ordem.length]; gravar(); atualizarCats(); } break; }
+    case 'cat-ess': { const c = S.cats.find(x => x.id === v); if (c) { c.essencial = !c.essencial; gravar(); atualizarCats(); } break; }
+    case 'resumo': UI.mes = v || hojeIso().slice(0, 7); UI.aba = 'resumo'; render(); window.scrollTo(0, 0); break;
+    case 'rec-abrir': fecharFolha(); UI.catsAberto = false; UI.recAberto = true; UI.rec = null; abrirFolha(htmlRec(), false); break;
+    case 'rec-fechar': UI.recAberto = false; UI.rec = null; fecharFolha(); render(true); break;
+    case 'rec-lista': UI.rec = null; atualizarRec(); break;
+    case 'rec-novo': UI.rec = { id: null, conf: false, d: formRec() }; atualizarRec(); break;
+    case 'rec-edit': {
+      const r = S.recorrentes.find(x => x.id === v); if (!r) break;
+      const mesH = hojeIso().slice(0, 7), falta = r.total ? Math.max(1, r.total - Math.max(0, mesesEntre(r.inicio, mesH))) : '';
+      UI.rec = { id: r.id, conf: false, d: formRec({ nome: r.nome, cat: r.cat, valor: r.valor ? String(r.valor) : '', tipo: r.tipo, dia: String(r.dia), bolso: r.bolso, centro: r.centro || '', forma: r.forma || 'vista', cartao: r.cartao || '', restantes: String(falta) }) };
+      atualizarRec(); break;
+    }
+    case 'rec-bolso': UI.rec.d.bolso = v; UI.rec.d.cat = ''; UI.rec.d.centro = ''; UI.rec.d.cartao = ''; atualizarRec(); break;
+    case 'rec-tipo': UI.rec.d.tipo = v; atualizarRec(); break;
+    case 'rec-forma': UI.rec.d.forma = v; atualizarRec(); break;
+    case 'rec-comeca': UI.rec.d.comeca = v; UI.rec.d.tocou = true; atualizarRec(); break;
+    case 'rec-salvar': salvarRec(); break;
+    case 'rec-excluir':
+      if (!UI.rec.conf) { UI.rec.conf = true; atualizarRec(); break; }
+      S.recorrentes = S.recorrentes.filter(x => x.id !== UI.rec.id); gravar(); UI.rec = null; atualizarRec(); aviso('Conta excluída. Os pagamentos já registrados continuam no extrato.'); break;
+    case 'rec-ics': baixarIcs(); break;
+    case 'ins-abrir': fecharFolha(); UI.catsAberto = false; UI.recAberto = false; UI.insAberto = true; UI.ins = null; abrirFolha(htmlIns(), false); break;
+    case 'ins-fechar': UI.insAberto = false; UI.ins = null; fecharFolha(); render(true); break;
+    case 'ins-lista': { const alvo = UI.ins && UI.ins.alvo; UI.ins = null; if (alvo != null) { UI.insAberto = false; fecharFolha(); render(true); } else atualizarIns(); break; }
+    case 'ins-novo': UI.ins = { id: null, conf: false, alvo: null, d: formIns() }; atualizarIns(); break;
+    case 'ins-edit': { const i = S.insumos.find(x => x.id === v); if (!i) break; UI.ins = { id: i.id, conf: false, alvo: null, d: formIns({ nome: i.nome, unidade: i.unidade, preco: String(i.preco), qtd: String(i.qtd), perda: i.perda ? String(i.perda) : '' }) }; atualizarIns(); break; }
+    case 'ins-salvar': salvarIns(); break;
+    case 'ins-excluir': {
+      const uso = usoInsumo(S, UI.ins.id);
+      if (uso.length) { aviso('Este insumo é usado em ' + uso.map(u => u.p.nome).join(', ') + '. Tire-o do produto antes de excluir.'); break; }
+      if (!UI.ins.conf) { UI.ins.conf = true; atualizarIns(); break; }
+      S.insumos = S.insumos.filter(x => x.id !== UI.ins.id); gravar(); UI.ins = null; atualizarIns(); aviso('Insumo excluído.'); break;
+    }
+    case 'add-mat-cat': UI.rascunho.materiais.push({ insumo: '', qtd: '' }); render(true); break;
+    case 'rec-pagar': {
+      const [id, mes] = String(v).split('|'), r = S.recorrentes.find(x => x.id === id); if (!r) break;
+      const o = ocorrencia(S, r, mes, hojeIso());
+      UI.recAberto = false; UI.rec = null; fecharFolha();
+      UI.lanc = { passo: 'form', bolso: r.bolso, tipo: 'despesa', id: null, conf: false, rec: { id: r.id, mes, nome: r.nome, venc: o ? o.venc : hojeIso(), estimado: o ? o.estimado : false },
+        d: formLanc({ cat: r.cat, valor: o && o.valor > 0 ? String(o.valor) : '', data: hojeIso(), centro: r.centro || '', obs: r.nome, forma: r.forma || 'vista', cartao: r.cartao || '' }) };
+      atualizarLanc(); break;
     }
     case 'rm-cartao': S.cartoes = S.cartoes.filter(x => x.id !== v); gravar(); atualizarCats(); break;
     case 'lanc-voltar': {
@@ -1344,7 +1762,7 @@ function acao(a, v, alvo) {
     case 'lanc-edit': {
       const l = S.lancs.find(x => x.id === v); if (!l) break;
       const par = expandir(l)[0];
-      UI.lanc = { passo: 'form', bolso: l.bolso, tipo: l.tipo, id: l.id, conf: false, de: par.de, d: formLanc({ cat: l.cat, valor: String(l.valor), data: l.data, centro: l.centro || '', obs: l.obs || '', forma: l.forma || 'vista', cartao: l.cartao || '', parcelas: String(l.parcelas || 1), fatura: l.fatura || '' }) };
+      UI.lanc = { passo: 'form', bolso: l.bolso, tipo: l.tipo, id: l.id, conf: false, de: par.de, rec: l.rec ? { id: l.rec, mes: l.recMes, nome: (S.recorrentes.find(x => x.id === l.rec) || { nome: l.obs || 'Conta' }).nome, venc: l.data, estimado: false } : null, d: formLanc({ cat: l.cat, valor: String(l.valor), data: l.data, centro: l.centro || '', obs: l.obs || '', forma: l.forma || 'vista', cartao: l.cartao || '', parcelas: String(l.parcelas || 1), fatura: l.fatura || '', produto: l.produto || '', qtd: l.qtd ? String(l.qtd) : '', insumo: l.insumo || '', qtdCompra: l.qtdCompra ? String(l.qtdCompra) : '', atualizaIns: false }) };
       atualizarLanc(); break;
     }
     case 'lanc-excluir':
@@ -1354,7 +1772,7 @@ function acao(a, v, alvo) {
     case 'add-cat': {
       const nome = valorDe('#ac-nome'), bolso = valorDe('#ac-bolso') || 'pessoal', tipo = valorDe('#ac-tipo') || 'despesa';
       if (!nome) { aviso('Dê um nome à categoria.'); break; }
-      S.cats.push({ id: novoId('c'), nome, tipo, bolso, cor: CORES_CAT[S.cats.length % CORES_CAT.length] });
+      S.cats.push(Object.assign({ id: novoId('c'), nome, tipo, bolso, cor: CORES_CAT[S.cats.length % CORES_CAT.length] }, flagsCat(bolso, tipo, nome)));
       gravar(); atualizarCats(); aviso('Categoria criada.'); break;
     }
     case 'rm-cat': S.cats = S.cats.filter(x => x.id !== v); gravar(); atualizarCats(); break;
@@ -1429,7 +1847,15 @@ function agendarRender() { clearTimeout(tRender); tRender = setTimeout(() => ren
 function aplicarRascunho(el) {
   const k = el.dataset.d, d = UI.rascunho;
   if (!d) return;
-  if (k.startsWith('m:')) { const [, i, c] = k.split(':'); if (d.materiais[Number(i)]) d.materiais[Number(i)][c] = el.value; }
+  if (k.startsWith('m:')) {
+    const [, i, c] = k.split(':'), n = Number(i);
+    if (d.materiais[n]) d.materiais[n][c] = el.value;
+    if (c === 'insumo') {
+      if (el.value === '__novo') { d.materiais[n].insumo = ''; UI.ins = { id: null, conf: false, alvo: n, d: formIns() }; UI.insAberto = true; }
+      render(true); atualizarPrevia(); return;
+    }
+    if (c === 'qtd') { const ins = S.insumos.find(z => z.id === d.materiais[n].insumo), t = $('#mc-' + n); if (t) t.textContent = brl(ins ? numero(el.value) * custoUnitIns(ins) : 0); }
+  }
   else d[k] = el.value;
   atualizarPrevia();
 }
@@ -1442,6 +1868,7 @@ function aplicarEdicao(el) {
   else if (tipo === 'rec') { const r = S.receitas.find(x => x.id === id); if (r) r.valor = v; }
   else if (tipo === 'rech') { const r = S.receitas.find(x => x.id === id); if (r) r.horas = v; }
   else if (tipo === 'mat') { const p = S.produtos.find(x => x.id === id); if (p && p.materiais[Number(extra)]) p.materiais[Number(extra)].valor = v; }
+  else if (tipo === 'matq') { const p = S.produtos.find(x => x.id === id); if (p && p.materiais[Number(extra)]) p.materiais[Number(extra)].qtd = v; }
   gravar();
   agendarRender();
 }
@@ -1450,7 +1877,7 @@ document.addEventListener('click', e => {
   clearTimeout(tRender);
   const b = e.target.closest('[data-a]');
   if (!b) return;
-  if (b.dataset.a === 'fundo' && e.target !== b && !b.classList.contains('btn')) return;
+  if (b.dataset.a === 'fundo' && b.id === 'fundo' && e.target !== b) return;
   acao(b.dataset.a, b.dataset.v, b);
 });
 document.addEventListener('input', e => {
@@ -1459,6 +1886,8 @@ document.addEventListener('input', e => {
   if (el.dataset.bind) aplicarBind(el);
   else if (el.dataset.d) aplicarRascunho(el);
   else if (el.dataset.l) aplicarLanc(el);
+  else if (el.dataset.r) aplicarRec(el);
+  else if (el.dataset.i) aplicarIns(el);
   else if (el.id === 's-range') { UI.simPreco = Number(el.value); atualizarSim(); }
 });
 document.addEventListener('change', e => {
@@ -1467,6 +1896,8 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (UI.lanc) { UI.lanc = null; fecharFolha(); }
+    else if (UI.recAberto) { UI.recAberto = false; UI.rec = null; fecharFolha(); }
+    else if (UI.insAberto) { UI.insAberto = false; UI.ins = null; fecharFolha(); render(true); }
     else if ($('#fundo')) { acao('fundo', null, $('#fundo')); }
     else if (UI.form) acao('fechar-form');
     else if (UI.prod) acao('fechar');

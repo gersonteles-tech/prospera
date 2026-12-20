@@ -22,3 +22,13 @@ ATENÇÃO
 
 Versão 4 (prospera-v4): painel financeiro com gráficos, alertas de saldo negativo,
 cartão de crédito (compra conta no dia, pagar a fatura não conta de novo, parcelas) e sugestões.
+
+Versão 5 (prospera-v5): contas recorrentes com alerta de vencimento e botão "Já paguei",
+lembretes no calendário do celular (arquivo .ics), resumo do mês (reduções, aumentos fora do
+histórico, despesas fixas e percentual sobre as receitas), demonstrativo do negócio
+(receita, fixas, mão de obra, lucro) e ranking de produtos e centros de custo mais rentáveis.
+
+Versão 6 (prospera-v6): ao lançar uma venda do negócio, é possível informar o produto e a quantidade.
+O resumo do mês mostra, por produto, o que foi vendido de fato, o preço médio e o lucro estimado.
+Versão 7 (prospera-v7): insumos compartilhados. Cadastre o preço do pacote e a quantidade que vem nele; cada produto informa quanto usa (ficha técnica). Mudou o preço do pacote? Todos os produtos que usam o insumo se atualizam. Despesas do negócio podem ser ligadas a um produto ou a um insumo (rateio entre os produtos que o usam). Ao lançar a compra de um insumo, dá para atualizar o custo dele. O resumo mostra "material: modelo x comprado".
+Versão 8 (prospera-v8): estoque de insumos. O estoque começa do zero na primeira compra com quantidade informada; cada venda com produto dá baixa conforme a ficha técnica. Mostra o valor parado em estoque, alerta de estoque baixo e, no resumo do mês, o lucro pelo material usado (além do lucro pelo caixa).
