@@ -11,9 +11,56 @@ function catReceitasPadrao() {
   ];
 }
 
+const CORES_CAT = ['#2B6CB0', '#A8661A', '#9B4F96', '#1E7E74', '#B0453A', '#5F716B', '#C28A00', '#3B8F5A', '#7B5EA7', '#C25A7C'];
+
+/* Categorias que já vêm prontas. A pessoa cria outras na hora de lançar. */
+function catsPadrao() {
+  const grupos = [
+    ['pessoal', 'despesa', ['Moradia', 'Alimentação', 'Transporte', 'Saúde', 'Educação', 'Lazer', 'Dívidas e parcelas', 'Outras despesas']],
+    ['pessoal', 'receita', ['Salário', 'Renda extra', 'Benefícios', 'Outras receitas']],
+    ['negocio', 'despesa', ['Insumos e materiais', 'Taxas e tarifas', 'Impostos (DAS)', 'Marketing e anúncios', 'Embalagem e frete', 'Equipamentos', 'Outras despesas']],
+    ['negocio', 'receita', ['Vendas', 'Encomendas e serviços', 'Aulas e oficinas', 'Outras receitas']],
+  ];
+  const lista = [];
+  grupos.forEach(([bolso, tipo, nomes]) => nomes.forEach((nome, i) => lista.push({ id: 'c' + (lista.length + 1), nome, tipo, bolso, cor: CORES_CAT[i % CORES_CAT.length] })));
+  return lista;
+}
+function centrosPessoaisPadrao() {
+  return [{ id: 'eu', nome: 'Eu', cor: '#2B6CB0' }, { id: 'casa', nome: 'Casa', cor: '#A8661A' }, { id: 'familia', nome: 'Família', cor: '#9B4F96' }];
+}
+/* Data local no formato AAAA-MM-DD, n dias atrás. */
+function dataAtras(n) {
+  const d = new Date(Date.now() - n * 864e5);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+const catId = (cats, bolso, tipo, nome) => (cats.find(c => c.bolso === bolso && c.tipo === tipo && c.nome === nome) || {}).id;
+
 function dadosExemplo() {
+  const cats = catsPadrao();
+  const L = (n, bolso, tipo, nome, valor, centro, obs, extra) => Object.assign({ id: 'l' + n, data: dataAtras(n), valor, tipo, bolso, cat: catId(cats, bolso, tipo, nome), centro, obs, criado: Date.now() - n * 1000 }, extra || {});
+  const cartao = { id: 'k1', nome: 'Nubank', bolso: 'pessoal', fecha: 20, vence: 27, cor: '#9B4F96' };
+  const dataConsulta = dataAtras(35);
+  return { ...dadosExemploBase(), cats, centrosPessoais: centrosPessoaisPadrao(), cartoes: [cartao], lancs: [
+    L(7, 'pessoal', 'receita', 'Salário', 1500, 'eu', 'Pró-labore da loja'),
+    L(9, 'pessoal', 'despesa', 'Lazer', 129.9, 'familia', 'Presente de aniversário em 3x', { forma: 'cartao', cartao: 'k1', parcelas: 3 }),
+    L(12, 'pessoal', 'despesa', 'Educação', 240, 'familia', 'Material escolar em 2x', { forma: 'cartao', cartao: 'k1', parcelas: 2 }),
+    L(35, 'pessoal', 'despesa', 'Saúde', 300, 'eu', 'Consulta e exames', { forma: 'cartao', cartao: 'k1', parcelas: 1 }),
+    { id: 'lp1', data: dataAtras(23), valor: 300, tipo: 'fatura', bolso: 'pessoal', cartao: 'k1', fatura: faturaMes(cartao, dataConsulta), cat: '', centro: '', obs: 'Fatura paga', criado: Date.now() - 23000 },
+    L(1, 'pessoal', 'despesa', 'Alimentação', 184.3, 'casa', 'Mercado do mês'),
+    L(2, 'negocio', 'receita', 'Vendas', 387, 'cestas', '3 cestas café da manhã, pedidos do fim de semana'),
+    L(3, 'pessoal', 'despesa', 'Transporte', 60, 'eu', 'Combustível'),
+    L(4, 'pessoal', 'despesa', 'Lazer', 45, 'familia', 'Sorvete com as crianças'),
+    L(5, 'negocio', 'receita', 'Vendas', 114.5, 'canecas', '5 canecas personalizadas'),
+    L(6, 'negocio', 'despesa', 'Insumos e materiais', 210, 'cestas', 'Cestas de vime e enfeites'),
+    L(8, 'negocio', 'despesa', 'Marketing e anúncios', 50, 'adm', 'Impulsionar post no Instagram'),
+    L(10, 'negocio', 'receita', 'Aulas e oficinas', 360, 'croche', 'Oficina de crochê'),
+  ] };
+}
+
+function dadosExemploBase() {
   return {
     versao: 1,
+    modo: 'negocio',
     exemplo: true,
     pronto: false,
     nome: 'Lu',
@@ -78,7 +125,7 @@ function dadosVazio() {
     ['Plano de saúde e remédios', 'Saúde'], ['Escola e material', 'Família'], ['Lazer e saídas', 'Lazer'], ['Parcelas e dívidas', 'Dívidas']];
   const fix = ['DAS do MEI', 'Internet e celular', 'Energia e espaço de trabalho', 'Divulgação e anúncios', 'Ferramentas e assinaturas'];
   return {
-    versao: 1, exemplo: false, pronto: false, nome: '', negocio: '',
+    versao: 1, modo: null, exemplo: false, pronto: false, nome: '', negocio: '',
     salario: 1500, horasSemana: 30, revisaoInsumos: null, flags: {}, retiradaMes: 0,
     pessoal: { despesas: desp.map(([nome, cat], i) => ({ id: 'd' + (i + 1), nome, valor: 0, cat, pagoPor: 'pessoal' })), rendas: [] },
     centros: [
@@ -87,6 +134,7 @@ function dadosVazio() {
     ],
     fixos: fix.map((nome, i) => ({ id: 'f' + (i + 1), nome, valor: 0, centro: 'adm' })),
     catReceitas: catReceitasPadrao(), receitas: [], produtos: [],
+    cats: catsPadrao(), centrosPessoais: centrosPessoaisPadrao(), cartoes: [], lancs: [],
   };
 }
 
@@ -102,6 +150,11 @@ function normalizar(d) {
   d.pessoal.despesas = d.pessoal.despesas || [];
   d.pessoal.rendas = d.pessoal.rendas || [];
   d.retiradaMes = d.retiradaMes || 0;
+  d.cats = d.cats || catsPadrao();
+  d.centrosPessoais = d.centrosPessoais || centrosPessoaisPadrao();
+  d.lancs = d.lancs || [];
+  d.cartoes = d.cartoes || [];
+  if (!d.modo && (d.pronto || d.produtos.length)) d.modo = 'negocio';
   if (typeof d.exemplo !== 'boolean') d.exemplo = d.negocio === 'Mimos da Lu';
   return d;
 }

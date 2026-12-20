@@ -1,5 +1,5 @@
 /* Service worker: guarda os arquivos do app para abrir sem internet. */
-const VERSAO = 'prospera-v2';
+const VERSAO = 'prospera-v4';
 const ARQUIVOS = ['./', './index.html', './styles.css', './calc.js', './data.js', './app.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 

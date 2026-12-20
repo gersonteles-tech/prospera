@@ -16,6 +16,9 @@ PROSPERA - como colocar no ar (GitHub Pages, grátis)
 ATENÇÃO
 - Os dados ficam só no aparelho (armazenamento do navegador). Se limpar os dados
   do navegador ou trocar de celular, perde tudo. Use Ajustes > Backup de vez em quando.
-- Ao publicar uma versão nova, mude o número em sw.js (VERSAO = 'prospera-v2'
-  para 'prospera-v2') para os celulares baixarem a atualização.
+- Ao publicar uma versão nova, mude o número em sw.js (VERSAO = 'prospera-v3'
+  para 'prospera-v3') para os celulares baixarem a atualização.
 - Os dados de exemplo (Mimos da Lu) podem ser apagados em Ajustes > Começar do zero.
+
+Versão 4 (prospera-v4): painel financeiro com gráficos, alertas de saldo negativo,
+cartão de crédito (compra conta no dia, pagar a fatura não conta de novo, parcelas) e sugestões.
